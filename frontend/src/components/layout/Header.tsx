@@ -8,8 +8,10 @@ import {
   LogIn,
   LogOut,
   ChevronDown,
+  Languages,
 } from 'lucide-react'
 import { HealthResponse, NavItemKey, ThemeMode, UserProfile, UserRole } from '../../types'
+import { useLanguage } from '../../i18n'
 
 interface HeaderProps {
   currentNav: NavItemKey
@@ -59,7 +61,27 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenLoginModal,
   onLogout,
 }) => {
-  const currentInfo = navLabels[currentNav] ?? { group: 'Command Center', label: currentNav }
+  const { lang, toggleLang, t } = useLanguage()
+  const groupKeyMap: Record<string, string> = {
+    dashboard: 'nav.group.soc',
+    'security-monitor': 'nav.group.soc',
+    identities: 'nav.group.itdr',
+    orphans: 'nav.group.itdr',
+    'excessive-privs': 'nav.group.itdr',
+    directories: 'nav.group.itdr',
+    'ai-training-center': 'nav.group.ai',
+    findings: 'nav.group.threats',
+    tickets: 'nav.group.threats',
+    rules: 'nav.group.threats',
+    automation: 'nav.group.soar',
+    reports: 'nav.group.gov',
+    audit: 'nav.group.gov',
+    policies: 'nav.group.gov',
+  }
+  const currentInfo = {
+    group: t(groupKeyMap[currentNav] ?? 'nav.group.soc'),
+    label: t(`nav.${currentNav}`),
+  }
   const isHealthy = health?.status === 'ok'
   const [currentTime, setCurrentTime] = useState<string>(() => {
     const d = new Date()
@@ -86,14 +108,14 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Estado del Backend FastAPI */}
         <div className="backend-status-pill" title={`Conectado a ${health?.source || 'AD SharpHound'}`}>
           <span className={`pulse-dot ${isHealthy ? '' : 'error'}`} />
-          <span>{isHealthy ? 'FastAPI Online' : 'Desconectado'}</span>
+          <span>{isHealthy ? t('header.online') : t('header.offline')}</span>
           <span style={{ opacity: 0.4 }}>·</span>
-          <span>{health?.accounts_loaded ?? 113} cuentas</span>
+          <span>{health?.accounts_loaded ?? 113} {t('header.accounts')}</span>
         </div>
 
         {/* Última actualización */}
         <div style={{ fontSize: '11px', color: 'var(--muted-foreground)' }} title="Hora del último sondeo">
-          Actualizado: <strong style={{ color: 'var(--foreground)' }}>{currentTime}</strong>
+          {t('header.updated')} <strong style={{ color: 'var(--foreground)' }}>{currentTime}</strong>
         </div>
 
         {/* Botón sincronizar */}
@@ -121,11 +143,23 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </button>
 
+        {/* Selector de Idioma Bilingüe ES / EN */}
+        <button
+          className="header-icon-btn"
+          onClick={toggleLang}
+          title={t('header.langSwitch')}
+          aria-label={t('header.langSwitch')}
+          style={{ width: 'auto', padding: '0 8px', gap: '4px', fontSize: '11px', fontWeight: 700 }}
+        >
+          <Languages size={14} style={{ color: 'var(--primary)' }} />
+          <span>{lang.toUpperCase()}</span>
+        </button>
+
         {/* Selector de Tema Claro / Oscuro */}
         <button
           className="header-icon-btn"
           onClick={onToggleTheme}
-          title={theme === 'dark' ? 'Cambiar a Modo Claro' : 'Cambiar a Modo Oscuro'}
+          title={theme === 'dark' ? t('header.themeLight') : t('header.themeDark')}
           aria-label="Alternar tema claro y oscuro"
         >
           {theme === 'dark' ? <Sun size={15} style={{ color: 'var(--warning)' }} /> : <Moon size={15} style={{ color: 'var(--primary)' }} />}
@@ -151,11 +185,11 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           className="btn btn-secondary btn-sm"
           onClick={onLogout}
-          title="Cerrar sesión y volver a la pantalla de login principal"
+          title={t('header.logout')}
           style={{ gap: '6px', fontSize: '11.5px', padding: '5px 10px' }}
         >
           <LogOut size={13} style={{ color: 'var(--destructive)' }} />
-          <span>Cerrar Sesión</span>
+          <span>{t('header.logout')}</span>
         </button>
       </div>
     </header>
