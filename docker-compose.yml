@@ -5,6 +5,8 @@ services:
       POSTGRES_DB: caso16
       POSTGRES_USER: caso16
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-caso16_secure_postgres_pass}
+    ports:
+      - "5433:5432"
     volumes:
       - caso16_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -39,5 +41,14 @@ services:
     ports:
       - "8000:8000"
     command: ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: http://localhost:8000/api/v1
+    depends_on:
+      - api
+    ports:
+      - "5173:80"
 volumes:
   caso16_pgdata:

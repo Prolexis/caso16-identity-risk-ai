@@ -46,6 +46,7 @@ import { AutomationCenter } from './features/automation/AutomationCenter'
 import { NotificationDrawer } from './components/notifications/NotificationDrawer'
 import { LoginModal } from './components/auth/LoginModal'
 import { LoginPage } from './components/auth/LoginPage'
+import { SocChatbot } from './components/chat/SocChatbot'
 import { Database, FileCode, CheckCircle, Info } from 'lucide-react'
 
 const INITIAL_NOTIFICATIONS: SecurityNotification[] = [
@@ -453,6 +454,9 @@ export function App() {
         currentUser={user}
         onLogin={handleLogin}
       />
+
+      {/* CHATBOT SOC POR VOZ Y TEXTO (BILINGÜE ES/EN) */}
+      <SocChatbot user={user} onAfterInteraction={loadAllData} />
 
       {/* TOAST DE FEEDBACK OPERATIVO */}
       {toastMessage && (

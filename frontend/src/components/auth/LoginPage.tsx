@@ -13,8 +13,10 @@ import {
   FileCheck,
   CheckCircle2,
   AlertTriangle,
+  Languages,
 } from 'lucide-react'
 import { DEMO_USERS, HealthResponse, ThemeMode, UserProfile } from '../../types'
+import { useLanguage } from '../../i18n'
 
 interface LoginPageProps {
   onLogin: (user: UserProfile) => void
@@ -29,6 +31,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   theme,
   onToggleTheme,
 }) => {
+  const { lang, toggleLang, t } = useLanguage()
   const [selectedKey, setSelectedKey] = useState<string>('admin')
   const [email, setEmail] = useState<string>(DEMO_USERS.admin.email)
   const [password, setPassword] = useState<string>('AdminSOC2026!')
@@ -96,15 +99,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         <div className="login-header-tools">
           <div className="backend-status-pill">
             <span className={`pulse-dot ${isHealthy ? '' : 'error'}`} />
-            <span>{isHealthy ? 'FastAPI Backend Online' : 'FastAPI Offline'}</span>
+            <span>{isHealthy ? t('header.online') : t('header.offline')}</span>
             <span style={{ opacity: 0.35 }}>·</span>
-            <span>{health?.accounts_loaded ?? 113} cuentas AD</span>
+            <span>{health?.accounts_loaded ?? 113} {t('header.accounts')} AD</span>
           </div>
 
           <button
             className="header-icon-btn"
+            onClick={toggleLang}
+            title={t('header.langSwitch')}
+            aria-label={t('header.langSwitch')}
+            style={{ width: 'auto', padding: '0 9px', gap: '5px', fontSize: '11.5px', fontWeight: 700 }}
+          >
+            <Languages size={15} style={{ color: 'var(--primary)' }} />
+            <span>{lang.toUpperCase()}</span>
+          </button>
+
+          <button
+            className="header-icon-btn"
             onClick={onToggleTheme}
-            title={theme === 'dark' ? 'Cambiar a Modo Claro' : 'Cambiar a Modo Oscuro'}
+            title={theme === 'dark' ? t('header.themeLight') : t('header.themeDark')}
             aria-label="Alternar tema"
           >
             {theme === 'dark' ? <Sun size={16} style={{ color: 'var(--warning)' }} /> : <Moon size={16} style={{ color: 'var(--primary)' }} />}
@@ -121,12 +135,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               ENTERPRISE IDENTITY THREAT INTELLIGENCE
             </div>
             <h1 className="login-headline">
-              Detección de Cuentas Huérfanas, Privilegios Excesivos y{' '}
-              <span className="gradient-text-cyber">Modelado IA</span>
+              {lang === 'en' ? (
+                <>
+                  Orphan Account Detection, Excessive Privileges &amp;{' '}
+                  <span className="gradient-text-cyber">AI Modeling</span>
+                </>
+              ) : (
+                <>
+                  Detección de Cuentas Huérfanas, Privilegios Excesivos y{' '}
+                  <span className="gradient-text-cyber">Modelado IA</span>
+                </>
+              )}
             </h1>
             <p className="login-subtext">
-              Plataforma integral de ciberseguridad para auditoría determinista de Active Directory (R01–R06) y
-              priorización de riesgos con Machine Learning M1 (Random Forest), M2 (XGBoost) y M3 (Isolation Forest).
+              {lang === 'en'
+                ? 'Comprehensive cybersecurity platform for deterministic Active Directory auditing (R01–R06) and risk prioritization with Machine Learning M1 (Random Forest), M2 (XGBoost), and M3 (Isolation Forest).'
+                : 'Plataforma integral de ciberseguridad para auditoría determinista de Active Directory (R01–R06) y priorización de riesgos con Machine Learning M1 (Random Forest), M2 (XGBoost) y M3 (Isolation Forest).'}
             </p>
 
             {/* IMAGEN HERO PROMINENTE */}

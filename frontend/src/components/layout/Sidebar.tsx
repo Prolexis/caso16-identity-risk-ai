@@ -19,6 +19,7 @@ import {
   LogOut,
 } from 'lucide-react'
 import { NavItemKey, UserProfile } from '../../types'
+import { useLanguage } from '../../i18n'
 
 interface SidebarProps {
   currentNav: NavItemKey
@@ -55,49 +56,51 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenLoginModal,
   onLogout,
 }) => {
+  const { t } = useLanguage()
+
   // Estructura optimizada conforme a estándares SOC e ITDR (CrowdStrike / Defender / CyberArk)
   const groups: NavGroup[] = [
     {
-      label: 'Operaciones SOC',
+      label: t('nav.group.soc'),
       items: [
-        { key: 'dashboard', label: 'Security Overview', icon: Shield },
+        { key: 'dashboard', label: t('nav.dashboard'), icon: Shield },
       ],
     },
     {
-      label: 'Identidades (ITDR / IAM)',
+      label: t('nav.group.itdr'),
       items: [
-        { key: 'identities', label: 'Inventario de Cuentas', icon: Users },
-        { key: 'orphans', label: 'Cuentas Huérfanas (R01)', icon: UserX, badge: counts?.orphans ?? 81 },
-        { key: 'excessive-privs', label: 'Privilegios Excesivos', icon: KeyRound, badge: counts?.excessive ?? 64 },
-        { key: 'directories', label: 'Directorios AD / LDAP', icon: Database },
+        { key: 'identities', label: t('nav.identities'), icon: Users },
+        { key: 'orphans', label: t('nav.orphans'), icon: UserX, badge: counts?.orphans ?? 81 },
+        { key: 'excessive-privs', label: t('nav.excessive-privs'), icon: KeyRound, badge: counts?.excessive ?? 64 },
+        { key: 'directories', label: t('nav.directories'), icon: Database },
       ],
     },
     {
-      label: 'Inteligencia Artificial',
+      label: t('nav.group.ai'),
       items: [
-        { key: 'ai-training-center', label: 'AI Training Center', icon: Cpu, badge: 'M1·M2·M3' },
+        { key: 'ai-training-center', label: t('nav.ai-training-center'), icon: Cpu, badge: 'M1·M2·M3' },
       ],
     },
     {
-      label: 'Gestión de Amenazas',
+      label: t('nav.group.threats'),
       items: [
-        { key: 'findings', label: 'Hallazgos de Seguridad', icon: AlertTriangle, badge: counts?.findings ?? 269 },
-        { key: 'tickets', label: 'Tickets de Remediación', icon: Ticket },
-        { key: 'rules', label: 'Reglas de Detección (R01–R06)', icon: FileCode },
+        { key: 'findings', label: t('nav.findings'), icon: AlertTriangle, badge: counts?.findings ?? 269 },
+        { key: 'tickets', label: t('nav.tickets'), icon: Ticket },
+        { key: 'rules', label: t('nav.rules'), icon: FileCode },
       ],
     },
     {
-      label: 'Automatización & SOAR',
+      label: t('nav.group.soar'),
       items: [
-        { key: 'automation', label: 'Workflows n8n & LangFlow', icon: Workflow },
+        { key: 'automation', label: t('nav.automation'), icon: Workflow },
       ],
     },
     {
-      label: 'Gobierno & Auditoría',
+      label: t('nav.group.gov'),
       items: [
-        { key: 'reports', label: 'Centro de Reportes', icon: FileSpreadsheet },
-        { key: 'audit', label: 'Bitácora de Auditoría', icon: Clock },
-        { key: 'policies', label: 'Políticas & Roles RBAC', icon: Settings },
+        { key: 'reports', label: t('nav.reports'), icon: FileSpreadsheet },
+        { key: 'audit', label: t('nav.audit'), icon: Clock },
+        { key: 'policies', label: t('nav.policies'), icon: Settings },
       ],
     },
   ]
