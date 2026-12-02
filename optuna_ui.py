@@ -64,7 +64,7 @@ def render_training(optimization=False):
         timeout = st.number_input("Timeout por estudio (segundos; 0 = sin límite)", min_value=0, max_value=86400, value=600)
         sampler = st.selectbox("Sampler", ["tpe", "random"], help="TPE aprende regiones prometedoras; Random proporciona una referencia sin modelo de búsqueda.")
         pruner = st.selectbox("Pruner", ["median", "hyperband", "none"], help="Solo poda si el objetivo reporta valores intermedios. No se promete ahorro cuando el estimador no los emite.")
-        stratify = st.selectbox("Estratificación", ["joint", "severity"], help="joint: dominio × severidad. severity es una relajación explícita y debe quedar registrada.")
+        stratify = st.selectbox("Estratificación", ["severity", "joint"], help="severity: estratifica por severidad de riesgo (recomendado para este dataset). joint: dominio × severidad (requiere al menos 2 miembros por combinación dominio-clase).")
         space_text = st.text_area("Espacio de búsqueda JSON", value="{}", help='Ejemplo RF: {"n_estimators":{"low":100,"high":800},"max_depth":{"low":3,"high":12}}. Vacío usa rangos del backend.')
         st.caption("Más árboles aumentan coste; profundidad alta puede sobreajustar. learning_rate pequeño requiere más etapas. El backend valida parámetros compatibles con cada modelo.")
         start = st.form_submit_button("Iniciar CV anidada", type="primary")
