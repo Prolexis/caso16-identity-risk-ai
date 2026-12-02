@@ -234,7 +234,7 @@ export const loginApi = (username: string, password: string) =>
   }>('/auth/login', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
-  })
+  }, 35_000)
 
 export const getMeApi = () =>
   request<{ sub: string; email: string; role: string; full_name: string }>('/auth/me')

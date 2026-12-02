@@ -69,17 +69,35 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       })
     } catch (err) {
       const msg = err instanceof Error ? err.message : ''
-      if (msg.includes('429')) {
+      if (msg.includes('HTTP 429')) {
         setErrorMsg(lang === 'en' ? 'Too many login attempts. Please wait before trying again.' : 'Demasiados intentos de inicio de sesión. Espera antes de reintentar.')
         setLoading(false)
         return
       }
-      if (msg.includes('401')) {
+      if (msg.includes('HTTP 401')) {
         setErrorMsg(lang === 'en' ? 'Invalid credentials or inactive account.' : 'Credenciales incorrectas o cuenta inactiva.')
         setLoading(false)
         return
       }
-      setErrorMsg(lang === 'en' ? 'Unable to reach authentication server.' : 'No se pudo conectar con el servidor de autenticación.')
+      if (msg.includes('HTTP 403')) {
+        setErrorMsg(
+          lang === 'en'
+            ? 'Access blocked by security policy (403: Origin or CSRF not authorized).'
+            : 'Acceso bloqueado por política de seguridad (403: origen o token CSRF no autorizado).'
+        )
+        setLoading(false)
+        return
+      }
+      if (/HTTP 5\d\d/.test(msg)) {
+        setErrorMsg(
+          lang === 'en'
+            ? 'Authentication server returned an internal or startup error (5xx). Please retry in a few seconds.'
+            : 'El servidor de autenticación devolvió un error interno o de arranque (5xx). Reintenta en unos segundos.'
+        )
+        setLoading(false)
+        return
+      }
+      setErrorMsg(lang === 'en' ? 'Unable to reach authentication server (network or timeout).' : 'No se pudo conectar con el servidor de autenticación (red o tiempo de espera agotado).')
     } finally {
       setLoading(false)
     }
