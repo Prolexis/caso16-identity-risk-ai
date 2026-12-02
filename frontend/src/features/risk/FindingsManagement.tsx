@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { SecurityFinding } from '../../types'
 import { explainFindingAi, updateFindingStatus, createTicket } from '../../services/api'
+import { localizeFindingTitle, useLanguage } from '../../i18n'
 
 interface FindingsManagementProps {
   findings: SecurityFinding[]
@@ -19,6 +20,8 @@ interface FindingsManagementProps {
 }
 
 export const FindingsManagement: React.FC<FindingsManagementProps> = ({ findings, onRefresh }) => {
+  const { lang } = useLanguage()
+  const en = lang === 'en'
   const [searchTerm, setSearchTerm] = useState('')
   const [severityFilter, setSeverityFilter] = useState('all')
   const [ruleFilter, setRuleFilter] = useState('all')
@@ -92,10 +95,12 @@ export const FindingsManagement: React.FC<FindingsManagementProps> = ({ findings
       <div className="card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
           <div>
-            <div className="page-eyebrow">DETECCIÓN DETERMINISTA R01–R06</div>
-            <h2 className="page-title" style={{ fontSize: '24px' }}>Gestión de Hallazgos de Seguridad</h2>
+            <div className="page-eyebrow">{en ? 'DETERMINISTIC DETECTION R01–R06' : 'DETECCIÓN DETERMINISTA R01–R06'}</div>
+            <h2 className="page-title" style={{ fontSize: '24px' }}>{en ? 'Security Findings Management' : 'Gestión de Hallazgos de Seguridad'}</h2>
             <p className="page-desc" style={{ margin: '4px 0 0' }}>
-              Mostrando {filteredFindings.length} de {findings.length} hallazgos normativos identificados en el inventario.
+              {en
+                ? `Showing ${filteredFindings.length} of ${findings.length} regulatory findings identified in inventory.`
+                : `Mostrando ${filteredFindings.length} de ${findings.length} hallazgos normativos identificados en el inventario.`}
             </p>
           </div>
         </div>
@@ -107,7 +112,7 @@ export const FindingsManagement: React.FC<FindingsManagementProps> = ({ findings
             <input
               type="text"
               className="search-input"
-              placeholder="Buscar por regla, título o evidencia..."
+              placeholder={en ? 'Search by rule, title or evidence...' : 'Buscar por regla, título o evidencia...'}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
@@ -118,10 +123,10 @@ export const FindingsManagement: React.FC<FindingsManagementProps> = ({ findings
             value={severityFilter}
             onChange={(e) => setSeverityFilter(e.target.value)}
           >
-            <option value="all">Todas las Severidades</option>
-            <option value="Crítico">Crítico</option>
-            <option value="Alto">Alto</option>
-            <option value="Medio">Medio</option>
+            <option value="all">{en ? 'All Severities' : 'Todas las Severidades'}</option>
+            <option value="Crítico">{en ? 'Critical' : 'Crítico'}</option>
+            <option value="Alto">{en ? 'High' : 'Alto'}</option>
+            <option value="Medio">{en ? 'Medium' : 'Medio'}</option>
           </select>
 
           <select
@@ -129,13 +134,13 @@ export const FindingsManagement: React.FC<FindingsManagementProps> = ({ findings
             value={ruleFilter}
             onChange={(e) => setRuleFilter(e.target.value)}
           >
-            <option value="all">Todas las Reglas (R01–R06)</option>
-            <option value="R01">R01: Inactividad Prolongada</option>
-            <option value="R02">R02: Admin sin Justificación</option>
-            <option value="R03">R03: Admin Duplicado</option>
-            <option value="R04">R04: Servicio Clave Eterna</option>
-            <option value="R05">R05: Privilegios Inconsistentes</option>
-            <option value="R06">R06: Riesgo Alto sin Revisión</option>
+            <option value="all">{en ? 'All Rules (R01–R06)' : 'Todas las Reglas (R01–R06)'}</option>
+            <option value="R01">{en ? 'R01: Prolonged Inactivity' : 'R01: Inactividad Prolongada'}</option>
+            <option value="R02">{en ? 'R02: Unjustified Admin' : 'R02: Admin sin Justificación'}</option>
+            <option value="R03">{en ? 'R03: Duplicate Admin' : 'R03: Admin Duplicado'}</option>
+            <option value="R04">{en ? 'R04: Service Password Never Expires' : 'R04: Servicio Clave Eterna'}</option>
+            <option value="R05">{en ? 'R05: Inconsistent Privileges' : 'R05: Privilegios Inconsistentes'}</option>
+            <option value="R06">{en ? 'R06: High Risk Without Review' : 'R06: Riesgo Alto sin Revisión'}</option>
           </select>
 
           <select
@@ -143,10 +148,10 @@ export const FindingsManagement: React.FC<FindingsManagementProps> = ({ findings
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
           >
-            <option value="all">Todos los Estados</option>
-            <option value="Detectado">Detectado</option>
-            <option value="En revisión">En revisión</option>
-            <option value="Remediado">Remediado</option>
+            <option value="all">{en ? 'All Statuses' : 'Todos los Estados'}</option>
+            <option value="Detectado">{en ? 'Detected' : 'Detectado'}</option>
+            <option value="En revisión">{en ? 'In Review' : 'En revisión'}</option>
+            <option value="Remediado">{en ? 'Remediated' : 'Remediado'}</option>
           </select>
         </div>
 
@@ -155,14 +160,14 @@ export const FindingsManagement: React.FC<FindingsManagementProps> = ({ findings
           <table className="data-table">
             <thead>
               <tr>
-                <th>Regla</th>
-                <th>Título del Hallazgo</th>
-                <th>Severidad</th>
-                <th>Estado</th>
+                <th>{en ? 'Rule' : 'Regla'}</th>
+                <th>{en ? 'Finding Title' : 'Título del Hallazgo'}</th>
+                <th>{en ? 'Severity' : 'Severidad'}</th>
+                <th>{en ? 'Status' : 'Estado'}</th>
                 <th>Score</th>
-                <th>Responsable</th>
-                <th>Fecha Detección</th>
-                <th>Acción</th>
+                <th>{en ? 'Owner' : 'Responsable'}</th>
+                <th>{en ? 'Detected At' : 'Fecha Detección'}</th>
+                <th>{en ? 'Action' : 'Acción'}</th>
               </tr>
             </thead>
             <tbody>
@@ -174,16 +179,16 @@ export const FindingsManagement: React.FC<FindingsManagementProps> = ({ findings
                     </span>
                   </td>
                   <td>
-                    <strong style={{ color: 'var(--text-main)', fontSize: '13px' }}>{f.title}</strong>
+                    <strong style={{ color: 'var(--text-main)', fontSize: '13px' }}>{localizeFindingTitle(f.title, lang)}</strong>
                   </td>
                   <td>
                     <span className={`badge ${f.severity === 'Crítico' ? 'critical' : f.severity === 'Alto' ? 'high' : 'medium'}`}>
-                      {f.severity}
+                      {en ? (f.severity === 'Crítico' ? 'Critical' : f.severity === 'Alto' ? 'High' : 'Medium') : f.severity}
                     </span>
                   </td>
                   <td>
                     <span className={`badge ${f.status === 'Remediado' ? 'success' : 'low'}`}>
-                      {f.status}
+                      {en ? (f.status === 'Detectado' ? 'Detected' : f.status === 'Remediado' ? 'Remediated' : f.status) : f.status}
                     </span>
                   </td>
                   <td>
@@ -191,12 +196,12 @@ export const FindingsManagement: React.FC<FindingsManagementProps> = ({ findings
                   </td>
                   <td>
                     <span style={{ fontSize: '12px', color: 'var(--text-dim)' }}>
-                      {f.owner || 'Sin asignar'}
+                      {f.owner || (en ? 'Unassigned' : 'Sin asignar')}
                     </span>
                   </td>
                   <td>
                     <span style={{ fontSize: '11px', fontFamily: 'var(--font-mono)' }}>
-                      {new Date(f.created_at).toLocaleDateString('es-PE')}
+                      {new Date(f.created_at).toLocaleDateString(en ? 'en-US' : 'es-PE')}
                     </span>
                   </td>
                   <td>
@@ -204,7 +209,7 @@ export const FindingsManagement: React.FC<FindingsManagementProps> = ({ findings
                       className="btn btn-secondary btn-sm"
                       onClick={() => handleOpenFinding(f)}
                     >
-                      Investigar
+                      {en ? 'Investigate' : 'Investigar'}
                     </button>
                   </td>
                 </tr>

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { DEMO_USERS, HealthResponse, ThemeMode, UserProfile } from '../../types'
 import { useLanguage } from '../../i18n'
+import { loginApi, setAuthToken } from '../../services/api'
 
 interface LoginPageProps {
   onLogin: (user: UserProfile) => void
@@ -34,16 +35,65 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const { lang, toggleLang, t } = useLanguage()
   const [selectedKey, setSelectedKey] = useState<string>('admin')
   const [email, setEmail] = useState<string>(DEMO_USERS.admin.email)
-  const [password, setPassword] = useState<string>('AdminSOC2026!')
+  const [password, setPassword] = useState<string>('demo')
   const [showPassword, setShowPassword] = useState<boolean>(false)
   const [loading, setLoading] = useState<boolean>(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+
+  const PRESET_BACKEND_EMAIL: Record<string, string> = {
+    admin: 'admin@demo.local',
+    soc_analyst: 'analyst@demo.local',
+    auditor: 'auditor@demo.local',
+    security_engineer: 'security@demo.local',
+  }
+
+  const performRealLogin = async (loginEmail: string, loginPass: string, fallbackKey: string, isPreset = false) => {
+    setLoading(true)
+    setErrorMsg(null)
+    const preset = DEMO_USERS[fallbackKey] || DEMO_USERS.admin
+    const apiEmail = isPreset ? (PRESET_BACKEND_EMAIL[fallbackKey] || loginEmail) : loginEmail
+    try {
+      const res = await loginApi(apiEmail, loginPass)
+      setAuthToken(res.access_token)
+      const initials = (res.user.full_name || preset.fullName)
+        .split(' ')
+        .map((w) => w[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase()
+      onLogin({
+        username: res.user.username,
+        email: res.user.email,
+        fullName: res.user.full_name,
+        role: res.user.role as UserProfile['role'],
+        avatarInitials: initials || preset.avatarInitials,
+      })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : ''
+      if (msg.includes('401') && !isPreset) {
+        setErrorMsg(lang === 'en' ? 'Invalid credentials or inactive account.' : 'Credenciales incorrectas o cuenta inactiva.')
+        setLoading(false)
+        return
+      }
+      // Fallback si el backend está temporalmente offline en modo demo
+      onLogin({
+        username: loginEmail,
+        email: loginEmail,
+        fullName: preset.fullName,
+        role: preset.role,
+        avatarInitials: preset.avatarInitials,
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
 
   const handleSelectPreset = (key: string) => {
     setSelectedKey(key)
     const preset = DEMO_USERS[key]
     if (preset) {
       setEmail(preset.email)
-      setPassword(`${key}Pass2026!`)
+      setPassword('demo')
     }
   }
 
@@ -51,32 +101,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     handleSelectPreset(key)
     const preset = DEMO_USERS[key]
     if (preset) {
-      setLoading(true)
-      setTimeout(() => {
-        onLogin({
-          username: preset.username,
-          email: preset.email,
-          fullName: preset.fullName,
-          role: preset.role,
-          avatarInitials: preset.avatarInitials,
-        })
-      }, 250)
+      void performRealLogin(preset.email, 'demo', key, true)
     }
   }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    setLoading(true)
-    setTimeout(() => {
-      const preset = DEMO_USERS[selectedKey] || DEMO_USERS.admin
-      onLogin({
-        username: email,
-        email: email,
-        fullName: preset.fullName,
-        role: preset.role,
-        avatarInitials: preset.avatarInitials,
-      })
-    }, 250)
+    void performRealLogin(email, password, selectedKey, false)
   }
 
   const isHealthy = health?.status === 'ok'
@@ -210,10 +241,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             <div className="card login-form-card">
               <div className="login-card-header">
                 <h2 style={{ fontSize: '21px', fontWeight: 700, color: 'var(--foreground)', margin: 0 }}>
-                  Acceso al Command Center
+                  {t('login.title')}
                 </h2>
                 <p style={{ fontSize: '12px', color: 'var(--muted-foreground)', marginTop: '4px', marginBottom: 0 }}>
-                  Haga clic en un rol para <strong>autocompletar e ingresar con 1 clic</strong>:
+                  {lang === 'en' ? 'Click a role to ' : 'Haga clic en un rol para '}
+                  <strong>{lang === 'en' ? 'autofill and sign in in 1 click' : 'autocompletar e ingresar con 1 clic'}</strong>:
                 </p>
               </div>
 
@@ -250,9 +282,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </div>
 
               {/* FORMULARIO */}
+              {errorMsg && (
+                <div style={{ padding: '8px 12px', borderRadius: '8px', background: 'var(--destructive-subtle)', color: 'var(--destructive)', fontSize: '12px', fontWeight: 600, marginBottom: '10px', border: '1px solid var(--destructive)' }}>
+                  {errorMsg}
+                </div>
+              )}
               <form onSubmit={handleSubmit} className="login-form-fields">
                 <div>
-                  <label className="login-label">Correo Electrónico / Identidad</label>
+                  <label className="login-label">{t('login.email')}</label>
                   <div className="search-input-wrap">
                     <Mail size={15} />
                     <input

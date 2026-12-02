@@ -9,6 +9,7 @@ import {
   LogOut,
   ChevronDown,
   Languages,
+  Menu,
 } from 'lucide-react'
 import { HealthResponse, NavItemKey, ThemeMode, UserProfile, UserRole } from '../../types'
 import { useLanguage } from '../../i18n'
@@ -28,6 +29,7 @@ interface HeaderProps {
   onOpenNotifications: () => void
   onOpenLoginModal?: () => void
   onLogout: () => void
+  onOpenMobileMenu?: () => void
 }
 
 const navLabels: Record<string, { group: string; label: string }> = {
@@ -60,6 +62,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenNotifications,
   onOpenLoginModal,
   onLogout,
+  onOpenMobileMenu,
 }) => {
   const { lang, toggleLang, t } = useLanguage()
   const groupKeyMap: Record<string, string> = {
@@ -96,7 +99,16 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="header">
-      <div className="header-left">
+      <div className="header-left" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        {onOpenMobileMenu && (
+          <button
+            className="header-icon-btn mobile-menu-btn"
+            onClick={onOpenMobileMenu}
+            aria-label="Menu"
+          >
+            <Menu size={16} />
+          </button>
+        )}
         <div className="breadcrumbs">
           <span>{currentInfo.group}</span>
           <span className="divider">/</span>
@@ -114,7 +126,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Última actualización */}
-        <div style={{ fontSize: '11px', color: 'var(--muted-foreground)' }} title="Hora del último sondeo">
+        <div className="header-updated-meta" style={{ fontSize: '11px', color: 'var(--muted-foreground)' }} title="Hora del último sondeo">
           {t('header.updated')} <strong style={{ color: 'var(--foreground)' }}>{currentTime}</strong>
         </div>
 
@@ -174,10 +186,10 @@ export const Header: React.FC<HeaderProps> = ({
             onChange={(e) => onChangeRole(e.target.value as UserRole)}
             aria-label="Selector de rol RBAC"
           >
-            <option value="Superadministrador">🛡️ Superadministrador</option>
-            <option value="Analista de ciberseguridad">🔍 Analista SOC L2</option>
-            <option value="Auditor">📋 Auditor (ISO 27001)</option>
-            <option value="Administrador de seguridad">⚙️ Ingeniero Seg. (AI)</option>
+            <option value="Superadministrador">🛡️ {lang === 'en' ? 'Super Administrator' : 'Superadministrador'}</option>
+            <option value="Analista de ciberseguridad">🔍 {lang === 'en' ? 'SOC Analyst L2' : 'Analista SOC L2'}</option>
+            <option value="Auditor">📋 {lang === 'en' ? 'Auditor (ISO 27001)' : 'Auditor (ISO 27001)'}</option>
+            <option value="Administrador de seguridad">⚙️ {lang === 'en' ? 'Security Eng. (AI)' : 'Ingeniero Seg. (AI)'}</option>
           </select>
         </div>
 

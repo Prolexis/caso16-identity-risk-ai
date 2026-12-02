@@ -1,9 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { MessageSquare, Mic, MicOff, Send, Volume2, VolumeX, X, Bot, User } from 'lucide-react'
-import { useLanguage } from '../../i18n'
-import { UserProfile } from '../../types'
-
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api/v1').replace(/\/$/, '')
+import { MessageSquare, Mic, MicOff, Send, Volume2, VolumeX, X, Bot, User, Sparkles, CheckCircle2, Square } from 'lucide-react'
+import { Lang, useLanguage } from '../../i18n'
+import { ThemeMode, UserProfile } from '../../types'
+import { API_BASE_URL, getChatHistory } from '../../services/api'
 
 interface ChatMessage {
   id: string
@@ -11,20 +10,35 @@ interface ChatMessage {
   text: string
   channel: 'text' | 'voice'
   time: string
+  provider?: string | null
+  action?: string | null
 }
 
 interface SocChatbotProps {
   user: UserProfile
   onAfterInteraction?: () => void
+  onSetTheme?: (theme: ThemeMode) => void
+  onSetLang?: (lang: Lang) => void
 }
 
-export const SocChatbot: React.FC<SocChatbotProps> = ({ user, onAfterInteraction }) => {
-  const { lang, t } = useLanguage()
+const ALLOWED_ACTIONS = new Set(['set_theme_dark', 'set_theme_light', 'set_lang_es', 'set_lang_en'])
+
+export const SocChatbot: React.FC<SocChatbotProps> = ({
+  user,
+  onAfterInteraction,
+  onSetTheme,
+  onSetLang,
+}) => {
+  const { lang, setLang, t } = useLanguage()
+  const en = lang === 'en'
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const [listening, setListening] = useState(false)
+  const [speaking, setSpeaking] = useState(false)
   const [voiceOutput, setVoiceOutput] = useState(true)
+  const [interimTranscript, setInterimTranscript] = useState('')
+  const [historyLoaded, setHistoryLoaded] = useState(false)
   const [messages, setMessages] = useState<ChatMessage[]>(() => [
     {
       id: 'welcome',
@@ -46,20 +60,96 @@ export const SocChatbot: React.FC<SocChatbotProps> = ({ user, onAfterInteraction
   }, [lang])
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, open])
+    if (!open) {
+      recognitionRef.current?.stop()
+      setListening(false)
+      setInterimTranscript('')
+      return
+    }
+    if (historyLoaded) return
+    setHistoryLoaded(true)
+    const actorEmail = user.email || 'analyst@demo.local'
+    void getChatHistory(actorEmail, 30)
+      .then((res) => {
+        if (res.items && res.items.length > 0) {
+          const mapped: ChatMessage[] = res.items.map((item) => ({
+            id: `hist-${item.id}`,
+            sender: item.sender,
+            text: item.message,
+            channel: item.channel,
+            provider: item.provider,
+            action: item.action,
+            time: new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          }))
+          setMessages(mapped)
+        }
+      })
+      .catch(() => {
+        // Keep welcome message if backend is offline
+      })
+  }, [open, historyLoaded, user.email])
 
-  const speak = (text: string) => {
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages, open, interimTranscript])
+
+  const stopSpeaking = () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel()
+    }
+    setSpeaking(false)
+  }
+
+  const speak = (text: string, targetLang: Lang = lang) => {
     if (!voiceOutput || typeof window === 'undefined' || !('speechSynthesis' in window)) return
     try {
       window.speechSynthesis.cancel()
       const utter = new SpeechSynthesisUtterance(text)
-      utter.lang = lang === 'en' ? 'en-US' : 'es-ES'
+      utter.lang = targetLang === 'en' ? 'en-US' : 'es-ES'
       utter.rate = 1.02
+      utter.onstart = () => setSpeaking(true)
+      utter.onend = () => setSpeaking(false)
+      utter.onerror = () => setSpeaking(false)
       window.speechSynthesis.speak(utter)
     } catch {
-      // Ignore speech synthesis errors on headless browsers
+      setSpeaking(false)
     }
+  }
+
+  const executeAllowedAction = (action?: string | null): Lang => {
+    if (!action || !ALLOWED_ACTIONS.has(action)) return lang
+    if (action === 'set_theme_dark') {
+      onSetTheme?.('dark')
+      return lang
+    }
+    if (action === 'set_theme_light') {
+      onSetTheme?.('light')
+      return lang
+    }
+    if (action === 'set_lang_en') {
+      if (onSetLang) onSetLang('en')
+      else setLang('en')
+      return 'en'
+    }
+    if (action === 'set_lang_es') {
+      if (onSetLang) onSetLang('es')
+      else setLang('es')
+      return 'es'
+    }
+    return lang
+  }
+
+  const pushBotNotice = (text: string) => {
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `notice-${Date.now()}`,
+        sender: 'bot',
+        text,
+        channel: 'text',
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      },
+    ])
   }
 
   const sendMessage = async (rawText: string, channel: 'text' | 'voice' = 'text') => {
@@ -68,11 +158,16 @@ export const SocChatbot: React.FC<SocChatbotProps> = ({ user, onAfterInteraction
     const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     setMessages((prev) => [...prev, { id: `u-${Date.now()}`, sender: 'user', text: clean, channel, time: now }])
     setInput('')
+    setInterimTranscript('')
     setLoading(true)
     try {
-      const res = await fetch(`${API_BASE}/chat`, {
+      const token = localStorage.getItem('caso16_auth_token')
+      const res = await fetch(`${API_BASE_URL}/chat`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
           message: clean,
           lang,
@@ -82,7 +177,9 @@ export const SocChatbot: React.FC<SocChatbotProps> = ({ user, onAfterInteraction
         }),
       })
       const data = await res.json()
-      const replyText = data.reply || (lang === 'en' ? 'No response from SOC backend.' : 'Sin respuesta del backend SOC.')
+      const nextLang = executeAllowedAction(data.action)
+      const replyText =
+        data.reply || (nextLang === 'en' ? 'No response from SOC backend.' : 'Sin respuesta del backend SOC.')
       setMessages((prev) => [
         ...prev,
         {
@@ -90,20 +187,19 @@ export const SocChatbot: React.FC<SocChatbotProps> = ({ user, onAfterInteraction
           sender: 'bot',
           text: replyText,
           channel,
+          provider: data.provider || null,
+          action: data.action || null,
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         },
       ])
-      speak(replyText)
+      speak(replyText, nextLang)
       onAfterInteraction?.()
     } catch {
-      const errText =
-        lang === 'en'
-          ? 'Could not reach FastAPI /api/v1/chat. Verify backend container is running.'
-          : 'No se pudo conectar con FastAPI /api/v1/chat. Verifica que el contenedor API esté activo.'
-      setMessages((prev) => [
-        ...prev,
-        { id: `e-${Date.now()}`, sender: 'bot', text: errText, channel: 'text', time: now },
-      ])
+      pushBotNotice(
+        en
+          ? 'Could not reach FastAPI /api/v1/chat. Verify backend is running.'
+          : 'No se pudo conectar con FastAPI /api/v1/chat. Verifica que el backend esté activo.'
+      )
     } finally {
       setLoading(false)
     }
@@ -113,43 +209,73 @@ export const SocChatbot: React.FC<SocChatbotProps> = ({ user, onAfterInteraction
     if (listening) {
       recognitionRef.current?.stop()
       setListening(false)
+      setInterimTranscript('')
       return
     }
+    stopSpeaking()
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
     if (!SpeechRec) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `ns-${Date.now()}`,
-          sender: 'bot',
-          text: t('chat.noSpeech'),
-          channel: 'text',
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        },
-      ])
+      pushBotNotice(t('chat.noSpeech'))
       return
     }
-    const rec = new SpeechRec()
-    rec.lang = lang === 'en' ? 'en-US' : 'es-ES'
-    rec.interimResults = false
-    rec.maxAlternatives = 1
-    rec.onstart = () => setListening(true)
-    rec.onend = () => setListening(false)
-    rec.onerror = () => setListening(false)
-    rec.onresult = (event: any) => {
-      const transcript = event.results?.[0]?.[0]?.transcript || ''
-      if (transcript.trim()) {
-        sendMessage(transcript, 'voice')
+    try {
+      const rec = new SpeechRec()
+      rec.lang = en ? 'en-US' : 'es-ES'
+      rec.interimResults = true
+      rec.maxAlternatives = 1
+      rec.onstart = () => {
+        setListening(true)
+        setInterimTranscript('')
       }
+      rec.onend = () => {
+        setListening(false)
+      }
+      rec.onerror = (ev: any) => {
+        setListening(false)
+        setInterimTranscript('')
+        const code = ev?.error
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          pushBotNotice(en ? 'Microphone permission denied. Allow mic access in browser settings.' : 'Permiso de micrófono denegado. Habilita el micrófono en tu navegador.')
+        } else if (code === 'audio-capture') {
+          pushBotNotice(en ? 'No microphone device detected.' : 'No se detectó ningún dispositivo de micrófono.')
+        } else if (code === 'no-speech') {
+          pushBotNotice(en ? 'No speech detected. Try speaking closer to the microphone.' : 'No se detectó voz. Intenta hablar más cerca del micrófono.')
+        } else if (code === 'network') {
+          pushBotNotice(en ? 'Speech recognition network error.' : 'Error de red en el servicio de reconocimiento de voz.')
+        }
+      }
+      rec.onresult = (event: any) => {
+        let finalText = ''
+        let interim = ''
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const piece = event.results[i][0]?.transcript || ''
+          if (event.results[i].isFinal) finalText += piece
+          else interim += piece
+        }
+        if (interim) {
+          setInterimTranscript(interim)
+          setInput(interim)
+        }
+        if (finalText.trim()) {
+          setInterimTranscript('')
+          setInput(finalText.trim())
+          void sendMessage(finalText.trim(), 'voice')
+        }
+      }
+      recognitionRef.current = rec
+      rec.start()
+    } catch {
+      setListening(false)
+      pushBotNotice(en ? 'Could not initialize microphone.' : 'No se pudo inicializar el micrófono.')
     }
-    recognitionRef.current = rec
-    rec.start()
   }
 
-  const quickChips = [t('chat.chip1'), t('chat.chip2'), t('chat.chip3'), t('chat.chip4')]
+  const quickChips = en
+    ? ['Analyze risks', 'Light mode', 'Dark mode', 'Switch to Spanish', 'View findings']
+    : ['Analizar riesgos', 'Modo claro', 'Modo oscuro', 'Cambia a inglés', 'Ver hallazgos']
 
   return (
-    <div style={{ position: 'fixed', bottom: '22px', right: '22px', zIndex: 1200 }}>
+    <div style={{ position: 'fixed', bottom: '20px', right: '20px', zIndex: 1200 }}>
       {!open ? (
         <button
           onClick={() => setOpen(true)}
@@ -159,34 +285,34 @@ export const SocChatbot: React.FC<SocChatbotProps> = ({ user, onAfterInteraction
             display: 'flex',
             alignItems: 'center',
             gap: '8px',
-            padding: '12px 16px',
+            padding: '11px 16px',
             borderRadius: '999px',
-            border: '1px solid var(--border)',
-            background: 'var(--primary)',
-            color: '#fff',
-            fontWeight: 600,
+            border: '1px solid var(--border-highlight)',
+            background: 'linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%)',
+            color: 'var(--primary-foreground)',
+            fontWeight: 700,
             fontSize: '13px',
             cursor: 'pointer',
             boxShadow: '0 8px 24px rgba(0, 0, 0, 0.28)',
           }}
         >
-          <MessageSquare size={18} />
-          <span>{lang === 'en' ? 'SOC Assistant' : 'Chatbot SOC'}</span>
+          <Sparkles size={15} />
+          <span>{en ? 'SOC AI Assistant' : 'Asistente SOC IA'}</span>
         </button>
       ) : (
         <div
           style={{
-            width: '370px',
-            maxWidth: 'calc(100vw - 32px)',
-            height: '500px',
+            width: '390px',
+            maxWidth: 'calc(100vw - 24px)',
+            height: '530px',
             maxHeight: 'calc(100vh - 80px)',
             display: 'flex',
             flexDirection: 'column',
-            borderRadius: '14px',
+            borderRadius: '16px',
             border: '1px solid var(--border)',
             background: 'var(--surface)',
             color: 'var(--foreground)',
-            boxShadow: '0 16px 40px rgba(0, 0, 0, 0.35)',
+            boxShadow: '0 20px 48px rgba(0, 0, 0, 0.38)',
             overflow: 'hidden',
           }}
         >
@@ -201,20 +327,46 @@ export const SocChatbot: React.FC<SocChatbotProps> = ({ user, onAfterInteraction
               justifyContent: 'space-between',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Bot size={18} style={{ color: 'var(--primary)' }} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+              <div
+                style={{
+                  width: '30px',
+                  height: '30px',
+                  borderRadius: '9px',
+                  background: 'var(--primary-glow)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: 'var(--primary)',
+                }}
+              >
+                <Bot size={17} />
+              </div>
               <div>
                 <div style={{ fontWeight: 700, fontSize: '13px' }}>{t('chat.title')}</div>
-                <div style={{ fontSize: '10.5px', color: 'var(--muted-foreground)' }}>{t('chat.subtitle')}</div>
+                <div style={{ fontSize: '10.5px', color: 'var(--muted-foreground)' }}>
+                  Gemini AI · PostgreSQL · {lang.toUpperCase()}
+                </div>
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              {speaking && (
+                <button
+                  className="header-icon-btn"
+                  onClick={stopSpeaking}
+                  title={en ? 'Stop voice output' : 'Detener voz'}
+                  aria-label={en ? 'Stop speaking' : 'Detener voz'}
+                  style={{ color: 'var(--destructive)' }}
+                >
+                  <Square size={13} />
+                </button>
+              )}
               <button
                 className="header-icon-btn"
                 onClick={() => {
                   const next = !voiceOutput
                   setVoiceOutput(next)
-                  if (!next && 'speechSynthesis' in window) window.speechSynthesis.cancel()
+                  if (!next) stopSpeaking()
                 }}
                 title={voiceOutput ? t('chat.voiceOn') : t('chat.voiceOff')}
               >
@@ -242,28 +394,48 @@ export const SocChatbot: React.FC<SocChatbotProps> = ({ user, onAfterInteraction
                 key={m.id}
                 style={{
                   alignSelf: m.sender === 'user' ? 'flex-end' : 'flex-start',
-                  maxWidth: '86%',
+                  maxWidth: '88%',
                   padding: '9px 12px',
                   borderRadius: '12px',
                   fontSize: '12.5px',
-                  lineHeight: 1.45,
+                  lineHeight: 1.48,
                   background: m.sender === 'user' ? 'var(--primary)' : 'var(--surface-elevated)',
-                  color: m.sender === 'user' ? '#fff' : 'var(--foreground)',
+                  color: m.sender === 'user' ? 'var(--primary-foreground)' : 'var(--foreground)',
                   border: m.sender === 'bot' ? '1px solid var(--border)' : 'none',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '3px', fontSize: '10px', opacity: 0.78 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '4px', fontSize: '10px', opacity: 0.8 }}>
                   {m.sender === 'user' ? <User size={11} /> : <Bot size={11} />}
-                  <span>{m.sender === 'user' ? (m.channel === 'voice' ? '🎙️ Voz' : user.username) : 'OrphanHunter AI'}</span>
+                  <span>{m.sender === 'user' ? (m.channel === 'voice' ? (en ? '🎙️ Voice' : '🎙️ Voz') : user.username) : 'OrphanHunter AI'}</span>
                   <span>·</span>
                   <span>{m.time}</span>
+                  {m.provider && m.sender === 'bot' && (
+                    <span style={{ marginLeft: 'auto', fontWeight: 700, opacity: 0.9 }}>
+                      {m.provider.startsWith('gemini') ? '✦ Gemini' : m.provider === 'command-whitelist' ? '⚡ CMD' : '● SOC'}
+                    </span>
+                  )}
                 </div>
                 <div>{m.text}</div>
+                {m.action && (
+                  <div style={{ marginTop: '5px', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '10px', fontWeight: 700, color: 'var(--success)' }}>
+                    <CheckCircle2 size={11} /> {m.action}
+                  </div>
+                )}
               </div>
             ))}
+            {listening && (
+              <div style={{ fontSize: '11.5px', color: 'var(--destructive)', fontWeight: 600 }}>
+                🎙️ {t('chat.listening')} {interimTranscript ? `"${interimTranscript}"` : ''}
+              </div>
+            )}
             {loading && (
               <div style={{ fontSize: '11.5px', color: 'var(--muted-foreground)', fontStyle: 'italic' }}>
-                {lang === 'en' ? 'Querying PostgreSQL telemetry...' : 'Consultando telemetría en PostgreSQL...'}
+                {en ? 'Processing with Gemini AI & PostgreSQL...' : 'Procesando con Gemini AI y PostgreSQL...'}
+              </div>
+            )}
+            {speaking && (
+              <div style={{ fontSize: '11px', color: 'var(--primary)', fontWeight: 600 }}>
+                🔊 {en ? 'Speaking response...' : 'Reproduciendo respuesta por voz...'}
               </div>
             )}
             <div ref={endRef} />
@@ -272,7 +444,7 @@ export const SocChatbot: React.FC<SocChatbotProps> = ({ user, onAfterInteraction
           {/* Quick chips */}
           <div
             style={{
-              padding: '6px 10px',
+              padding: '7px 10px',
               display: 'flex',
               flexWrap: 'wrap',
               gap: '5px',
@@ -283,15 +455,16 @@ export const SocChatbot: React.FC<SocChatbotProps> = ({ user, onAfterInteraction
             {quickChips.map((chip) => (
               <button
                 key={chip}
-                onClick={() => sendMessage(chip, 'text')}
+                onClick={() => void sendMessage(chip, 'text')}
                 style={{
                   fontSize: '11px',
-                  padding: '3px 8px',
+                  padding: '4px 9px',
                   borderRadius: '999px',
                   border: '1px solid var(--border)',
                   background: 'var(--surface-elevated)',
                   color: 'var(--foreground)',
                   cursor: 'pointer',
+                  fontWeight: 500,
                 }}
               >
                 {chip}
@@ -303,7 +476,7 @@ export const SocChatbot: React.FC<SocChatbotProps> = ({ user, onAfterInteraction
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              sendMessage(input, 'text')
+              void sendMessage(input, 'text')
             }}
             style={{
               padding: '10px',
@@ -317,13 +490,14 @@ export const SocChatbot: React.FC<SocChatbotProps> = ({ user, onAfterInteraction
             <button
               type="button"
               onClick={toggleVoiceInput}
-              title={listening ? t('chat.listening') : 'Micrófono / Voice input'}
+              title={listening ? t('chat.listening') : (en ? 'Voice input (microphone)' : 'Entrada por voz (micrófono)')}
+              aria-label={listening ? t('chat.listening') : (en ? 'Voice input' : 'Entrada por voz')}
               style={{
                 padding: '8px',
                 borderRadius: '8px',
                 border: '1px solid var(--border)',
                 background: listening ? 'var(--destructive)' : 'var(--surface)',
-                color: listening ? '#fff' : 'var(--foreground)',
+                color: listening ? 'var(--destructive-foreground)' : 'var(--foreground)',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
@@ -351,12 +525,13 @@ export const SocChatbot: React.FC<SocChatbotProps> = ({ user, onAfterInteraction
               type="submit"
               disabled={loading || !input.trim()}
               title={t('chat.send')}
+              aria-label={t('chat.send')}
               style={{
-                padding: '8px 10px',
+                padding: '8px 11px',
                 borderRadius: '8px',
                 border: 'none',
                 background: 'var(--primary)',
-                color: '#fff',
+                color: 'var(--primary-foreground)',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',

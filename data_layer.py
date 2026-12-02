@@ -194,6 +194,21 @@ security_exceptions = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
 )
 
+# 12. Historial Persistente del Chatbot SOC
+chat_messages = Table(
+    "chat_messages", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("actor", String(160), nullable=False),
+    Column("role", String(80), nullable=False),
+    Column("channel", String(20), nullable=False, default="text"),
+    Column("lang", String(10), nullable=False, default="es"),
+    Column("sender", String(20), nullable=False),
+    Column("message", Text, nullable=False),
+    Column("action", String(50), nullable=True),
+    Column("provider", String(60), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
 # ==============================================================================
 # REGLAS Y CONFIGURACIONES DE AUDITORÍA
 # ==============================================================================
@@ -652,6 +667,46 @@ def finding_frame() -> pd.DataFrame:
 
 def audit_frame() -> pd.DataFrame:
     return df(audit_logs, order_by=audit_logs.c.occurred_at.desc())
+
+
+def save_chat_message(
+    actor: str,
+    role: str,
+    channel: str,
+    lang: str,
+    sender: str,
+    message: str,
+    action: str | None = None,
+    provider: str | None = None,
+) -> None:
+    """Persiste un mensaje del chatbot SOC en PostgreSQL / SQLite."""
+    with engine.begin() as conn:
+        conn.execute(insert(chat_messages).values(
+            actor=actor[:160],
+            role=role[:80],
+            channel=channel[:20],
+            lang=lang[:10],
+            sender=sender[:20],
+            message=message,
+            action=action,
+            provider=provider,
+            created_at=datetime.now(UTC),
+        ))
+
+
+def get_chat_history(actor: str | None = None, limit: int = 40) -> list[dict[str, Any]]:
+    """Recupera el historial reciente del chatbot SOC ordenado cronológicamente."""
+    stmt = select(chat_messages)
+    if actor:
+        stmt = stmt.where(chat_messages.c.actor == actor)
+    stmt = stmt.order_by(chat_messages.c.id.desc()).limit(limit)
+    with engine.connect() as conn:
+        rows = [dict(r._mapping) for r in conn.execute(stmt).fetchall()]
+    rows.reverse()
+    for r in rows:
+        if r.get("created_at") is not None:
+            r["created_at"] = r["created_at"].isoformat()
+    return rows
 
 
 def run_frame() -> pd.DataFrame:

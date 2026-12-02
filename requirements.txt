@@ -16,3 +16,4 @@ matplotlib==3.11.0
 scikit-learn>=1.4.0
 scipy>=1.13.0
 optuna>=4.0.0
+google-genai>=1.0.0

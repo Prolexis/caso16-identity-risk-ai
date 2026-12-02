@@ -15,7 +15,10 @@ import {
 } from '../types'
 
 export const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8001/api/v1'
+  import.meta.env.VITE_API_BASE_URL ??
+  (typeof window !== 'undefined' && window.location.port === '5174'
+    ? '/api/v1'
+    : 'http://localhost:8000/api/v1')
 ).replace(/\/$/, '')
 
 const getAuthToken = (): string | null => {
@@ -187,8 +190,59 @@ export const getGeneralReportDownloadUrl = (format: 'pdf' | 'docx' | 'xlsx') =>
 // ==============================================================================
 // 5. AUDITORÍA, POLÍTICAS Y USUARIOS
 // ==============================================================================
-export const getAuditLogs = (limit = 100) =>
-  request<{ items: AuditLogItem[]; total: number }>(`/audit?limit=${limit}`)
+export const getAuditLogs = (
+  limit = 100,
+  filters?: { actor?: string; module?: string; action?: string; date_from?: string; date_to?: string }
+) => {
+  const sp = new URLSearchParams({ limit: String(limit) })
+  if (filters?.actor) sp.set('actor', filters.actor)
+  if (filters?.module) sp.set('module', filters.module)
+  if (filters?.action) sp.set('action', filters.action)
+  if (filters?.date_from) sp.set('date_from', filters.date_from)
+  if (filters?.date_to) sp.set('date_to', filters.date_to)
+  return request<{ items: AuditLogItem[]; total: number }>(`/audit?${sp.toString()}`)
+}
+
+export const loginApi = (username: string, password: string) =>
+  request<{
+    access_token: string
+    token_type: string
+    user: { username: string; email: string; role: string; full_name: string }
+  }>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  })
+
+export const logoutApi = (actor: string, role: string) =>
+  request<{ status: string }>('/auth/logout', {
+    method: 'POST',
+    body: JSON.stringify({ actor, role }),
+  })
+
+export const logNavigationApi = (module_name: string, actor: string, role: string) =>
+  request<{ status: string }>('/audit/navigation', {
+    method: 'POST',
+    body: JSON.stringify({ module_name, actor, role }),
+  })
+
+export const getChatHistory = (actor?: string, limit = 40) => {
+  const sp = new URLSearchParams({ limit: String(limit) })
+  if (actor) sp.set('actor', actor)
+  return request<{
+    items: Array<{
+      id: number
+      actor: string
+      channel: 'text' | 'voice'
+      lang: 'es' | 'en'
+      sender: 'user' | 'bot'
+      message: string
+      action?: string | null
+      provider?: string | null
+      created_at: string
+    }>
+    total: number
+  }>(`/chat/history?${sp.toString()}`)
+}
 
 export const getPolicies = () =>
   request<{ items: SecurityPolicy[]; total: number }>('/policies')

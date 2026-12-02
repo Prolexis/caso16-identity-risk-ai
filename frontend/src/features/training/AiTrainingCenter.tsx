@@ -33,6 +33,7 @@ import {
   getTrainingReportDownloadUrl,
   startTrainingExperiment,
 } from '../../services/api'
+import { useLanguage } from '../../i18n'
 
 type SubTab =
   | 'overview'
@@ -121,6 +122,9 @@ export const AiTrainingCenter: React.FC<AiTrainingCenterProps> = ({ initialTab =
     void loadJobsAndDefaults()
   }, [loadEda, loadJobsAndDefaults, useDemoDataset])
 
+  const { lang } = useLanguage()
+  const en = lang === 'en'
+
   // Polling de job en ejecución
   useEffect(() => {
     if (!isExecuting && (!selectedJob || selectedJob.status !== 'running')) return
@@ -199,54 +203,56 @@ export const AiTrainingCenter: React.FC<AiTrainingCenterProps> = ({ initialTab =
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* HEADER DEL CENTRO DE ENTRENAMIENTO */}
-      <div className="page-hero-banner">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
+      <div className="page-hero-banner" style={{ padding: '18px 22px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
           <div>
-            <div className="page-eyebrow">LABORATORIO MLOps & MODELOS INTELIGENTES</div>
-            <h1 className="page-title">AI Model Training Center</h1>
-            <p className="page-desc">
-              Entrenamiento riguroso, optimización con Optuna, evaluación ciega (Blind Test 15%) y auditoría de M1 (Random Forest), M2 (XGBoost) y M3 (Isolation Forest).
+            <div className="page-eyebrow">{en ? 'MLOps & INTELLIGENT MODELS LAB' : 'LABORATORIO MLOps & MODELOS INTELIGENTES'}</div>
+            <h1 className="page-title" style={{ fontSize: '22px', margin: 0 }}>{en ? 'AI Model Training Center' : 'Centro de Entrenamiento IA'}</h1>
+            <p className="page-desc" style={{ margin: '3px 0 0', fontSize: '12.5px' }}>
+              {en
+                ? '70/15/15 blind split, Optuna TPE & evaluation for M1 (RF), M2 (XGBoost), M3 (Isolation Forest).'
+                : 'Partición ciega 70/15/15, Optuna TPE y evaluación de M1 (RF), M2 (XGBoost) y M3 (Isolation Forest).'}
             </p>
           </div>
-          <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', color: 'var(--text-main)' }}>
+          <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '12.5px', color: 'var(--foreground)' }}>
               <input
                 type="checkbox"
                 checked={useDemoDataset}
                 onChange={(e) => setUseDemoDataset(e.target.checked)}
               />
-              <span>{useDemoDataset ? 'Dataset Sintético (Docencia)' : 'Dataset SharpHound AD Real (113 cuentas)'}</span>
+              <span>{useDemoDataset ? (en ? 'Synthetic Dataset' : 'Dataset Sintético') : (en ? 'Real SharpHound AD (113)' : 'SharpHound AD Real (113)')}</span>
             </label>
             <button
-              className="btn btn-primary"
+              className="btn btn-primary btn-sm"
               onClick={handleStartExperiment}
               disabled={isExecuting}
             >
-              <PlayCircle size={16} />
-              {isExecuting ? 'Optimizando...' : 'Iniciar Entrenamiento'}
+              <PlayCircle size={15} />
+              {isExecuting ? (en ? 'Optimizing...' : 'Optimizando...') : (en ? 'Start Training' : 'Iniciar Entrenamiento')}
             </button>
           </div>
         </div>
       </div>
 
       {statusMsg && (
-        <div style={{ padding: '10px 16px', background: 'rgba(34,211,238,0.15)', border: '1px solid rgba(34,211,238,0.4)', borderRadius: 'var(--radius-sm)', color: '#22D3EE', fontSize: '13px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ padding: '10px 16px', background: 'var(--primary-glow)', border: '1px solid var(--border-highlight)', borderRadius: 'var(--radius-sm)', color: 'var(--primary)', fontSize: '13px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span>ℹ {statusMsg}</span>
-          <button style={{ background: 'none', border: 'none', color: '#22D3EE', cursor: 'pointer' }} onClick={() => setStatusMsg(null)}>✕</button>
+          <button style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer' }} onClick={() => setStatusMsg(null)}>✕</button>
         </div>
       )}
 
-      {/* PESTAÑAS DE NAVEGACIÓN INTERNA */}
-      <div style={{ display: 'flex', gap: '6px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '8px', overflowX: 'auto' }}>
+      {/* PESTAÑAS DE NAVEGACIÓN INTERNA (SIN SCROLL HORIZONTAL) */}
+      <div className="stage-tabs-wrap">
         {[
-          { id: 'overview', label: '1. Pipeline & Metodología', icon: Layers },
-          { id: 'eda', label: '2. Exploración EDA', icon: LineChart },
-          { id: 'preprocessing', label: '3. Preproceso & Partición', icon: Sparkles },
-          { id: 'configuration', label: '4. Configuración M1/M2/M3', icon: Sliders },
-          { id: 'execution', label: '5. Consola & Optuna', icon: PlayCircle },
-          { id: 'evaluation', label: '6. Métricas & Validación', icon: FileCheck },
-          { id: 'comparison', label: '7. Comparación de Modelos', icon: Scale },
-          { id: 'reports', label: '8. Reportes & Trazabilidad', icon: FileSpreadsheet },
+          { id: 'overview', label: en ? '1. Pipeline' : '1. Pipeline', icon: Layers },
+          { id: 'eda', label: en ? '2. EDA' : '2. Exploración EDA', icon: LineChart },
+          { id: 'preprocessing', label: en ? '3. Preprocessing' : '3. Preproceso', icon: Sparkles },
+          { id: 'configuration', label: en ? '4. Models M1/M2/M3' : '4. Modelos M1/M2/M3', icon: Sliders },
+          { id: 'execution', label: en ? '5. Optuna Run' : '5. Consola Optuna', icon: PlayCircle },
+          { id: 'evaluation', label: en ? '6. Metrics' : '6. Métricas', icon: FileCheck },
+          { id: 'comparison', label: en ? '7. Comparison' : '7. Comparación', icon: Scale },
+          { id: 'reports', label: en ? '8. Reports' : '8. Reportes', icon: FileSpreadsheet },
         ].map((tab) => {
           const Icon = tab.icon
           const isActive = activeTab === tab.id
@@ -276,22 +282,24 @@ export const AiTrainingCenter: React.FC<AiTrainingCenterProps> = ({ initialTab =
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <div className="card">
             <h3 className="card-title" style={{ color: 'var(--color-primary)', marginBottom: '8px' }}>
-              Ciclo Metodológico Completo del Entrenamiento
+              {en ? 'Complete ML Training Methodology Cycle' : 'Ciclo Metodológico Completo del Entrenamiento'}
             </h3>
             <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '20px' }}>
-              Garantiza trazabilidad y reproducibilidad científica: la división 70/15/15 aísla estrictamente el conjunto de prueba ciego, evitando fuga de datos en la imputación y en la búsqueda de hiperparámetros.
+              {en
+                ? 'Ensures traceability and scientific reproducibility: the 70/15/15 split strictly isolates the blind test set, preventing data leakage in imputation and hyperparameter search.'
+                : 'Garantiza trazabilidad y reproducibilidad científica: la división 70/15/15 aísla estrictamente el conjunto de prueba ciego, evitando fuga de datos en la imputación y en la búsqueda de hiperparámetros.'}
             </p>
 
             {/* Diagrama de Fases */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', overflowX: 'auto', padding: '12px 6px' }}>
               {[
-                { num: '01', title: 'Datos AD/LDAP', desc: '113 cuentas + membresías', status: 'Listo' },
-                { num: '02', title: 'EDA & Calidad', desc: 'Outliers, nulos, AD lag', status: 'Activo' },
-                { num: '03', title: 'Preprocesamiento', desc: 'Imputación solo en Train', status: 'Antifuga' },
-                { num: '04', title: 'Partición 70/15/15', desc: '15% Test ciego reservado', status: 'Blind' },
+                { num: '01', title: en ? 'AD/LDAP Data' : 'Datos AD/LDAP', desc: en ? '113 accounts + groups' : '113 cuentas + membresías', status: en ? 'Ready' : 'Listo' },
+                { num: '02', title: en ? 'EDA & Quality' : 'EDA & Calidad', desc: en ? 'Outliers, nulls, AD lag' : 'Outliers, nulos, AD lag', status: en ? 'Active' : 'Activo' },
+                { num: '03', title: en ? 'Preprocessing' : 'Preprocesamiento', desc: en ? 'Fit only on Train' : 'Imputación solo en Train', status: en ? 'Leak-Safe' : 'Antifuga' },
+                { num: '04', title: en ? '70/15/15 Split' : 'Partición 70/15/15', desc: en ? '15% Blind Test' : '15% Test ciego reservado', status: 'Blind' },
                 { num: '05', title: 'M1 / M2 / M3', desc: 'Optuna TPE + Early Stop', status: 'Configurable' },
-                { num: '06', title: 'Validación & Test', desc: 'Matrices, PR/ROC, F1', status: 'Auditado' },
-                { num: '07', title: 'Comparación & Exp', desc: 'PDF, Word, Excel (SHA-256)', status: 'Exportable' },
+                { num: '06', title: en ? 'Val & Test' : 'Validación & Test', desc: en ? 'Matrices, PR/ROC, F1' : 'Matrices, PR/ROC, F1', status: en ? 'Audited' : 'Auditado' },
+                { num: '07', title: en ? 'Compare & Exp' : 'Comparación & Exp', desc: 'PDF, Word, Excel (SHA-256)', status: en ? 'Exportable' : 'Exportable' },
               ].map((step, idx, arr) => (
                 <React.Fragment key={step.num}>
                   <div style={{
@@ -320,30 +328,36 @@ export const AiTrainingCenter: React.FC<AiTrainingCenterProps> = ({ initialTab =
             <div className="card" style={{ borderTop: '3px solid #0284c7' }}>
               <h4 style={{ color: '#0284c7', fontSize: '15px', marginBottom: '8px' }}>M1: Random Forest Classifier</h4>
               <p style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                Modelo supervisado multiclase. Sirve de baseline sólido e interpretable para la probabilidad de remediación de hallazgos. Inmune al sobreajuste por profundidad y robusto a valores atípicos.
+                {en
+                  ? 'Supervised multiclass model. Serves as an interpretable baseline for finding remediation probability. Robust to outliers and overfitting.'
+                  : 'Modelo supervisado multiclase. Sirve de baseline sólido e interpretable para la probabilidad de remediación de hallazgos. Inmune al sobreajuste por profundidad y robusto a valores atípicos.'}
               </p>
               <div style={{ marginTop: '12px', fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--text-dim)' }}>
-                Parada: Término de árboles o presupuesto Optuna.
+                {en ? 'Stopping: Tree completion or Optuna budget.' : 'Parada: Término de árboles o presupuesto Optuna.'}
               </div>
             </div>
 
             <div className="card" style={{ borderTop: '3px solid #10b981' }}>
               <h4 style={{ color: '#10b981', fontSize: '15px', marginBottom: '8px' }}>M2: XGBoost Classifier</h4>
               <p style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                Gradient Boosting con regularización L2. Maximiza la separación de riesgos críticos mediante calibración de probabilidades. Soporta parada temprana tras 30 rondas sin mejora en validación.
+                {en
+                  ? 'Gradient Boosting with L2 regularization. Maximizes separation of critical risks via probability calibration and early stopping.'
+                  : 'Gradient Boosting con regularización L2. Maximiza la separación de riesgos críticos mediante calibración de probabilidades. Soporta parada temprana tras 30 rondas sin mejora en validación.'}
               </p>
               <div style={{ marginTop: '12px', fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--text-dim)' }}>
-                Parada: Early stopping (30 rondas) o límite máx.
+                {en ? 'Stopping: Early stopping (30 rounds) or max limit.' : 'Parada: Early stopping (30 rondas) o límite máx.'}
               </div>
             </div>
 
             <div className="card" style={{ borderTop: '3px solid #f59e0b' }}>
               <h4 style={{ color: '#f59e0b', fontSize: '15px', marginBottom: '8px' }}>M3: Isolation Forest</h4>
               <p style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                Detección no supervisada de anomalías. Identifica combinaciones atípicas de roles, antigüedad y privilegios sin depender de etiquetas preexistentes. Genera ranking priorizado para auditoría humana.
+                {en
+                  ? 'Unsupervised anomaly detection. Identifies atypical combinations of roles, inactivity, and privileges without relying on pre-existing labels.'
+                  : 'Detección no supervisada de anomalías. Identifica combinaciones atípicas de roles, antigüedad y privilegios sin depender de etiquetas preexistentes. Genera ranking priorizado para auditoría humana.'}
               </p>
               <div style={{ marginTop: '12px', fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--text-dim)' }}>
-                Parada: Árboles de aislamiento completados.
+                {en ? 'Stopping: Isolation trees completed.' : 'Parada: Árboles de aislamiento completados.'}
               </div>
             </div>
           </div>

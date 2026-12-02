@@ -13,21 +13,26 @@ import {
   getTrainingReportDownloadUrl,
 } from '../../services/api'
 import { ExperimentJob } from '../../types'
+import { useLanguage } from '../../i18n'
 
 interface ReportCenterProps {
   jobs: ExperimentJob[]
 }
 
 export const ReportCenter: React.FC<ReportCenterProps> = ({ jobs }) => {
+  const { lang } = useLanguage()
+  const en = lang === 'en'
   const [selectedJobId, setSelectedJobId] = useState<string>(jobs.length > 0 ? jobs[0].job_id : '')
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       <div className="card">
-        <div className="page-eyebrow">CENTRO DE INFORMES EJECUTIVOS Y DE CUMPLIMIENTO</div>
-        <h2 className="page-title" style={{ fontSize: '24px' }}>Centro de Reportes y Evidencias de Auditoría</h2>
+        <div className="page-eyebrow">{en ? 'EXECUTIVE & COMPLIANCE REPORT CENTER' : 'CENTRO DE INFORMES EJECUTIVOS Y DE CUMPLIMIENTO'}</div>
+        <h2 className="page-title" style={{ fontSize: '24px' }}>{en ? 'Report Center & Audit Evidence' : 'Centro de Reportes y Evidencias de Auditoría'}</h2>
         <p className="page-desc" style={{ margin: '4px 0 0' }}>
-          Generación y descarga de informes técnicos en formatos estándar (PDF, Word .docx y Excel .xlsx) con trazabilidad SHA-256 para auditoría externa e ISO 27001.
+          {en
+            ? 'Generation and download of technical reports in standard formats (PDF, Word .docx, Excel .xlsx) with SHA-256 traceability for external audits and ISO 27001.'
+            : 'Generación y descarga de informes técnicos en formatos estándar (PDF, Word .docx y Excel .xlsx) con trazabilidad SHA-256 para auditoría externa e ISO 27001.'}
         </p>
       </div>
 
@@ -40,16 +45,18 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({ jobs }) => {
             </div>
             <div>
               <h3 style={{ fontSize: '16px', margin: 0, color: 'var(--text-main)' }}>
-                Reporte Ejecutivo de Riesgo e Identidades (SOC)
+                {en ? 'Executive Risk & Identity Report (SOC)' : 'Reporte Ejecutivo de Riesgo e Identidades (SOC)'}
               </h3>
               <span style={{ fontSize: '11px', color: 'var(--text-dim)', fontFamily: 'var(--font-mono)' }}>
-                Reglas R01–R06 · 113 cuentas · 269 hallazgos
+                {en ? 'Rules R01–R06 · 113 accounts · 273 findings' : 'Reglas R01–R06 · 113 cuentas · 273 hallazgos'}
               </span>
             </div>
           </div>
 
           <p style={{ fontSize: '13px', color: 'var(--text-muted)', lineHeight: 1.6, marginBottom: '20px' }}>
-            Consolida el inventario completo de cuentas de Active Directory, distribución de severidades, desglose de cuentas huérfanas y administradores sin justificación.
+            {en
+              ? 'Consolidates the full Active Directory account inventory, severity distribution, orphan accounts breakdown, and unjustified admins.'
+              : 'Consolida el inventario completo de cuentas de Active Directory, distribución de severidades, desglose de cuentas huérfanas y administradores sin justificación.'}
           </p>
 
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
@@ -60,7 +67,7 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({ jobs }) => {
               className="btn btn-sm"
               style={{ background: '#ef4444', color: '#fff' }}
             >
-              <Download size={14} /> Descargar PDF
+              <Download size={14} /> {en ? 'Download PDF' : 'Descargar PDF'}
             </a>
             <a
               href={getGeneralReportDownloadUrl('docx')}
@@ -69,7 +76,7 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({ jobs }) => {
               className="btn btn-sm"
               style={{ background: '#2563eb', color: '#fff' }}
             >
-              <Download size={14} /> Descargar Word
+              <Download size={14} /> {en ? 'Download Word' : 'Descargar Word'}
             </a>
             <a
               href={getGeneralReportDownloadUrl('xlsx')}
@@ -78,7 +85,7 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({ jobs }) => {
               className="btn btn-sm"
               style={{ background: '#10b981', color: '#fff' }}
             >
-              <Download size={14} /> Descargar Excel
+              <Download size={14} /> {en ? 'Download Excel' : 'Descargar Excel'}
             </a>
           </div>
         </div>
@@ -91,21 +98,23 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({ jobs }) => {
             </div>
             <div>
               <h3 style={{ fontSize: '16px', margin: 0, color: 'var(--text-main)' }}>
-                Reporte de Modelos de Inteligencia Artificial (MLOps)
+                {en ? 'Artificial Intelligence Models Report (MLOps)' : 'Reporte de Modelos de Inteligencia Artificial (MLOps)'}
               </h3>
               <span style={{ fontSize: '11px', color: 'var(--text-dim)', fontFamily: 'var(--font-mono)' }}>
-                Evaluación M1, M2, M3 · Optuna TPE · Blind Test 15%
+                {en ? 'Evaluation M1, M2, M3 · Optuna TPE · 15% Blind Test' : 'Evaluación M1, M2, M3 · Optuna TPE · Blind Test 15%'}
               </span>
             </div>
           </div>
 
           <p style={{ fontSize: '13px', color: 'var(--text-muted)', lineHeight: 1.6, marginBottom: '14px' }}>
-            Detalla la metodología EDA, preprocesamiento antifuga, hiperparámetros optimizados, matrices de confusión y tabla comparativa M1 vs M2.
+            {en
+              ? 'Details EDA methodology, leakage-safe preprocessing, optimized hyperparameters, confusion matrices, and M1 vs M2 comparison.'
+              : 'Detalla la metodología EDA, preprocesamiento antifuga, hiperparámetros optimizados, matrices de confusión y tabla comparativa M1 vs M2.'}
           </p>
 
           <div style={{ marginBottom: '14px' }}>
             <label style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
-              Seleccionar corrida de experimento:
+              {en ? 'Select experiment run:' : 'Seleccionar corrida de experimento:'}
             </label>
             <select
               className="select-filter"
@@ -115,7 +124,7 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({ jobs }) => {
             >
               {jobs.map((j) => (
                 <option key={j.job_id} value={j.job_id}>
-                  {j.job_id} — {j.status} ({new Date(j.created_at).toLocaleTimeString('es-PE')})
+                  {j.job_id} — {j.status} ({new Date(j.created_at).toLocaleTimeString(en ? 'en-US' : 'es-PE')})
                 </option>
               ))}
             </select>
@@ -129,7 +138,7 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({ jobs }) => {
               className="btn btn-sm"
               style={{ background: '#ef4444', color: '#fff', opacity: selectedJobId ? 1 : 0.5 }}
             >
-              <Download size={14} /> PDF de IA
+              <Download size={14} /> {en ? 'AI PDF' : 'PDF de IA'}
             </a>
             <a
               href={selectedJobId ? getTrainingReportDownloadUrl(selectedJobId, 'docx') : '#'}
@@ -138,7 +147,7 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({ jobs }) => {
               className="btn btn-sm"
               style={{ background: '#2563eb', color: '#fff', opacity: selectedJobId ? 1 : 0.5 }}
             >
-              <Download size={14} /> Word de IA
+              <Download size={14} /> {en ? 'AI Word' : 'Word de IA'}
             </a>
             <a
               href={selectedJobId ? getTrainingReportDownloadUrl(selectedJobId, 'xlsx') : '#'}
@@ -147,7 +156,7 @@ export const ReportCenter: React.FC<ReportCenterProps> = ({ jobs }) => {
               className="btn btn-sm"
               style={{ background: '#10b981', color: '#fff', opacity: selectedJobId ? 1 : 0.5 }}
             >
-              <Download size={14} /> Excel de IA
+              <Download size={14} /> {en ? 'AI Excel' : 'Excel de IA'}
             </a>
           </div>
         </div>

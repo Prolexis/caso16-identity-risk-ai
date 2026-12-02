@@ -10,6 +10,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { DEMO_USERS, UserProfile, UserRole } from '../../types'
+import { useLanguage } from '../../i18n'
 
 interface LoginModalProps {
   isOpen: boolean
@@ -24,6 +25,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   currentUser,
   onLogin,
 }) => {
+  const { lang } = useLanguage()
+  const en = lang === 'en'
   const [email, setEmail] = useState(currentUser.email)
   const [password, setPassword] = useState('••••••••••••')
   const [selectedPresetKey, setSelectedPresetKey] = useState<string>('admin')
@@ -97,7 +100,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           <div>
             <div className="page-eyebrow">ENTERPRISE ACCESS CONTROL</div>
             <h3 style={{ margin: '2px 0 0', fontSize: '19px', color: 'var(--foreground)' }}>
-              Autenticación & Selección de Rol RBAC
+              {en ? 'Authentication & RBAC Role Switch' : 'Autenticación & Selección de Rol RBAC'}
             </h3>
           </div>
         </div>

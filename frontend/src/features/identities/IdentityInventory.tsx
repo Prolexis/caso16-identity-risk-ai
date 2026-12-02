@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { DirectoryAccount } from '../../types'
 import { updateAccountMetadata } from '../../services/api'
+import { useLanguage } from '../../i18n'
 
 interface IdentityInventoryProps {
   accounts: DirectoryAccount[]
@@ -26,6 +27,8 @@ export const IdentityInventory: React.FC<IdentityInventoryProps> = ({
   filterType = 'all',
   onRefresh,
 }) => {
+  const { lang } = useLanguage()
+  const en = lang === 'en'
   const [searchTerm, setSearchTerm] = useState('')
   const [domainFilter, setDomainFilter] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
@@ -114,13 +117,15 @@ export const IdentityInventory: React.FC<IdentityInventoryProps> = ({
             <div className="page-eyebrow">ACTIVE DIRECTORY / LDAP TELEMETRY</div>
             <h2 className="page-title" style={{ fontSize: '24px' }}>
               {filterType === 'orphans'
-                ? 'Cuentas Inactivas y Huérfanas (Regla R01)'
+                ? (en ? 'Inactive & Orphan Accounts (Rule R01)' : 'Cuentas Inactivas y Huérfanas (Regla R01)')
                 : filterType === 'excessive'
-                ? 'Identidades con Privilegios Excesivos o Desalineados'
-                : 'Inventario Unificado de Identidades'}
+                ? (en ? 'Excessive or Misaligned Privileges' : 'Identidades con Privilegios Excesivos o Desalineados')
+                : (en ? 'Unified Identity Inventory' : 'Inventario Unificado de Identidades')}
             </h2>
             <p className="page-desc" style={{ margin: '4px 0 0' }}>
-              Total: {filteredAccounts.length} de {accounts.length} cuentas registradas en los 4 dominios corporativos.
+              {en
+                ? `Total: ${filteredAccounts.length} of ${accounts.length} accounts across 4 corporate domains.`
+                : `Total: ${filteredAccounts.length} de ${accounts.length} cuentas registradas en los 4 dominios corporativos.`}
             </p>
           </div>
         </div>
@@ -132,7 +137,7 @@ export const IdentityInventory: React.FC<IdentityInventoryProps> = ({
             <input
               type="text"
               className="search-input"
-              placeholder="Buscar por usuario, correo, ID o grupo AD..."
+              placeholder={en ? 'Search by user, email, ID or AD group...' : 'Buscar por usuario, correo, ID o grupo AD...'}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
@@ -143,7 +148,7 @@ export const IdentityInventory: React.FC<IdentityInventoryProps> = ({
             value={domainFilter}
             onChange={(e) => setDomainFilter(e.target.value)}
           >
-            <option value="all">Todos los Dominios AD</option>
+            <option value="all">{en ? 'All AD Domains' : 'Todos los Dominios AD'}</option>
             <option value="PHANTOM">PHANTOM.CORP</option>
             <option value="WRAITH">WRAITH.CORP</option>
             <option value="ESC1">ESC1.LOCAL</option>
@@ -155,9 +160,9 @@ export const IdentityInventory: React.FC<IdentityInventoryProps> = ({
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
           >
-            <option value="all">Todos los Tipos</option>
-            <option value="user">Usuario Humano</option>
-            <option value="service">Cuenta de Servicio</option>
+            <option value="all">{en ? 'All Types' : 'Todos los Tipos'}</option>
+            <option value="user">{en ? 'Human User' : 'Usuario Humano'}</option>
+            <option value="service">{en ? 'Service Account' : 'Cuenta de Servicio'}</option>
           </select>
 
           <select
@@ -165,11 +170,11 @@ export const IdentityInventory: React.FC<IdentityInventoryProps> = ({
             value={riskFilter}
             onChange={(e) => setRiskFilter(e.target.value)}
           >
-            <option value="all">Cualquier Nivel de Riesgo</option>
-            <option value="critical">Crítico (Score ≥ 80)</option>
-            <option value="high">Alto (Score 60–79)</option>
-            <option value="medium">Medio (Score 35–59)</option>
-            <option value="low">Bajo (Score &lt; 35)</option>
+            <option value="all">{en ? 'Any Risk Level' : 'Cualquier Nivel de Riesgo'}</option>
+            <option value="critical">{en ? 'Critical (Score ≥ 80)' : 'Crítico (Score ≥ 80)'}</option>
+            <option value="high">{en ? 'High (Score 60–79)' : 'Alto (Score 60–79)'}</option>
+            <option value="medium">{en ? 'Medium (Score 35–59)' : 'Medio (Score 35–59)'}</option>
+            <option value="low">{en ? 'Low (Score < 35)' : 'Bajo (Score < 35)'}</option>
           </select>
 
           {(searchTerm || domainFilter !== 'all' || typeFilter !== 'all' || riskFilter !== 'all') && (
@@ -182,7 +187,7 @@ export const IdentityInventory: React.FC<IdentityInventoryProps> = ({
                 setRiskFilter('all')
               }}
             >
-              Limpiar Filtros
+              {en ? 'Clear Filters' : 'Limpiar Filtros'}
             </button>
           )}
         </div>
@@ -192,22 +197,22 @@ export const IdentityInventory: React.FC<IdentityInventoryProps> = ({
           <table className="data-table">
             <thead>
               <tr>
-                <th>Cuenta / Identidad</th>
-                <th>Dominio AD</th>
-                <th>Tipo</th>
-                <th>Estado</th>
-                <th>Privilegios Administrativos</th>
-                <th>Última Actividad</th>
+                <th>{en ? 'Account / Identity' : 'Cuenta / Identidad'}</th>
+                <th>{en ? 'AD Domain' : 'Dominio AD'}</th>
+                <th>{en ? 'Type' : 'Tipo'}</th>
+                <th>{en ? 'Status' : 'Estado'}</th>
+                <th>{en ? 'Admin Privileges' : 'Privilegios Administrativos'}</th>
+                <th>{en ? 'Last Activity' : 'Última Actividad'}</th>
                 <th>Score</th>
-                <th>Severidad</th>
-                <th>Acción</th>
+                <th>{en ? 'Severity' : 'Severidad'}</th>
+                <th>{en ? 'Action' : 'Acción'}</th>
               </tr>
             </thead>
             <tbody>
               {filteredAccounts.length === 0 ? (
                 <tr>
                   <td colSpan={9} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-dim)' }}>
-                    No se encontraron identidades que coincidan con los criterios de búsqueda.
+                    {en ? 'No identities matched your search criteria.' : 'No se encontraron identidades que coincidan con los criterios de búsqueda.'}
                   </td>
                 </tr>
               ) : (
@@ -233,13 +238,13 @@ export const IdentityInventory: React.FC<IdentityInventoryProps> = ({
                     </td>
                     <td>
                       <span className={`badge ${acc.active ? 'success' : 'critical'}`}>
-                        {acc.active ? 'Activa' : 'Deshabilitada'}
+                        {acc.active ? (en ? 'Active' : 'Activa') : (en ? 'Disabled' : 'Deshabilitada')}
                       </span>
                     </td>
                     <td>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                         <span style={{ fontSize: '11px', color: acc.is_admin ? '#F43F5E' : 'var(--text-muted)', fontWeight: acc.is_admin ? 600 : 400 }}>
-                          {acc.is_admin ? '🛡️ Domain Admin' : 'Estándar'}
+                          {acc.is_admin ? '🛡️ Domain Admin' : (en ? 'Standard' : 'Estándar')}
                         </span>
                         {acc.privileged_roles && (
                           <span style={{ fontSize: '10px', color: 'var(--text-dim)', fontFamily: 'var(--font-mono)' }}>
@@ -250,7 +255,7 @@ export const IdentityInventory: React.FC<IdentityInventoryProps> = ({
                     </td>
                     <td>
                       <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px' }}>
-                        {acc.last_activity ? acc.last_activity : <span style={{ color: '#F59E0B' }}>Sin logon</span>}
+                        {acc.last_activity ? acc.last_activity : <span style={{ color: '#F59E0B' }}>{en ? 'No logon' : 'Sin logon'}</span>}
                       </span>
                     </td>
                     <td>

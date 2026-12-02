@@ -19,7 +19,7 @@ import {
   LogOut,
 } from 'lucide-react'
 import { NavItemKey, UserProfile } from '../../types'
-import { useLanguage } from '../../i18n'
+import { localizeRole, useLanguage } from '../../i18n'
 
 interface SidebarProps {
   currentNav: NavItemKey
@@ -34,6 +34,8 @@ interface SidebarProps {
   }
   onOpenLoginModal?: () => void
   onLogout?: () => void
+  mobileOpen?: boolean
+  onCloseMobile?: () => void
 }
 
 interface NavGroup {
@@ -55,8 +57,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   counts,
   onOpenLoginModal,
   onLogout,
+  mobileOpen = false,
+  onCloseMobile,
 }) => {
-  const { t } = useLanguage()
+  const { lang, t } = useLanguage()
 
   // Estructura optimizada conforme a estándares SOC e ITDR (CrowdStrike / Defender / CyberArk)
   const groups: NavGroup[] = [
@@ -108,7 +112,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const userInitials = user.avatarInitials || user.fullName.slice(0, 2).toUpperCase()
 
   return (
-    <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
+    <>
+      <div className={`sidebar-backdrop ${mobileOpen ? 'open' : ''}`} onClick={onCloseMobile} />
+      <aside className={`sidebar ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}>
       <div className="sidebar-header">
         <div className="sidebar-brand">
           <div className="brand-badge">C16</div>
@@ -141,7 +147,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <li key={item.key}>
                     <button
                       className={`nav-link ${isActive ? 'active' : ''}`}
-                      onClick={() => onSelectNav(item.key)}
+                      onClick={() => {
+                        onSelectNav(item.key)
+                        onCloseMobile?.()
+                      }}
                       title={collapsed ? item.label : undefined}
                     >
                       <Icon className="nav-icon" />
@@ -172,7 +181,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {!collapsed && (
             <div className="user-details" style={{ flex: 1 }}>
               <span className="user-name">{user.fullName}</span>
-              <span className="user-role">{user.role}</span>
+              <span className="user-role">{localizeRole(user.role, lang)}</span>
             </div>
           )}
           {!collapsed && onLogout && (
@@ -183,5 +192,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
     </aside>
+    </>
   )
 }

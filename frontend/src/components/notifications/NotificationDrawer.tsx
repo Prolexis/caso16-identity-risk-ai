@@ -12,6 +12,7 @@ import {
   Filter,
 } from 'lucide-react'
 import { NavItemKey, SecurityNotification } from '../../types'
+import { useLanguage } from '../../i18n'
 
 interface NotificationDrawerProps {
   isOpen: boolean
@@ -28,6 +29,8 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   onMarkAllAsRead,
   onSelectNotification,
 }) => {
+  const { lang } = useLanguage()
+  const en = lang === 'en'
   const [filter, setFilter] = useState<'all' | 'critical' | 'threat' | 'ticket' | 'ai'>('all')
 
   if (!isOpen) return null
@@ -67,10 +70,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           <div>
             <div className="page-eyebrow">SOC ALERTS & TELEMETRY</div>
             <h3 style={{ margin: '2px 0 0', fontSize: '18px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span>Notificaciones de Seguridad</span>
+              <span>{en ? 'Security Notifications' : 'Notificaciones de Seguridad'}</span>
               {unreadCount > 0 && (
                 <span className="badge critical" style={{ fontSize: '10px' }}>
-                  {unreadCount} nuevas
+                  {unreadCount} {en ? 'new' : 'nuevas'}
                 </span>
               )}
             </h3>
@@ -80,10 +83,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
               <button
                 className="btn btn-secondary btn-sm"
                 onClick={onMarkAllAsRead}
-                title="Marcar todas como leídas"
+                title={en ? 'Mark all as read' : 'Marcar todas como leídas'}
                 style={{ fontSize: '11px', padding: '4px 8px' }}
               >
-                <CheckCheck size={13} /> Leídas
+                <CheckCheck size={13} /> {en ? 'Read' : 'Leídas'}
               </button>
             )}
             <button className="header-icon-btn" onClick={onClose} aria-label="Cerrar panel">

@@ -173,6 +173,7 @@ export interface AuditLogItem {
   result: 'success' | 'failed' | 'denied' | string
   details: string
   ip_address: string
+  module_name?: string | null
   occurred_at: string
 }
 

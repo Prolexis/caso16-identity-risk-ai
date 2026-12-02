@@ -5,6 +5,7 @@ políticas de seguridad, bitácora de auditoría inmutable y explicabilidad heur
 """
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
@@ -48,9 +49,12 @@ app = FastAPI(
     description="API empresarial de ciberseguridad para detección determinista de cuentas huérfanas, privilegios excesivos y gobierno de identidades Active Directory."
 )
 
+_raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:8501,*")
+_allowed_origins = [o.strip() for o in _raw_origins.split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:8501", "*"],
+    allow_origins=_allowed_origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
     allow_headers=["Content-Type", "Authorization"],
@@ -175,9 +179,16 @@ async def validation_error(request: Request, exc: ValueError):
 # ==============================================================================
 
 @app.post("/api/v1/auth/login")
-def login(payload: LoginRequest) -> dict[str, Any]:
+def login(payload: LoginRequest, request: Request) -> dict[str, Any]:
+    ip_addr = request.client.host if request.client else "127.0.0.1"
     user = authenticate_user(payload.username, payload.password)
     if not user:
+        with dl.engine.begin() as conn:
+            dl.audit_event(
+                conn, payload.username, "unknown", "login_failed",
+                f"user:{payload.username}", "failed",
+                "Intento de inicio de sesión rechazado", ip_address=ip_addr, module_name="Auth",
+            )
         raise HTTPException(status_code=401, detail="Credenciales incorrectas o usuario inactivo")
     token = security.create_access_token({
         "sub": user["username"],
@@ -185,6 +196,12 @@ def login(payload: LoginRequest) -> dict[str, Any]:
         "role": user["role"],
         "full_name": user["full_name"],
     })
+    with dl.engine.begin() as conn:
+        dl.audit_event(
+            conn, user["email"], user["role"], "login_success",
+            f"user:{user['username']}", "success",
+            "Inicio de sesión JWT verificado", ip_address=ip_addr, module_name="Auth",
+        )
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -195,6 +212,24 @@ def login(payload: LoginRequest) -> dict[str, Any]:
             "full_name": user["full_name"],
         }
     }
+
+
+class LogoutAuditRequest(BaseModel):
+    actor: str = Field(default="analyst@demo.local", max_length=160)
+    role: str = Field(default="Analista de ciberseguridad", max_length=100)
+
+
+@app.post("/api/v1/auth/logout")
+def logout(payload: LogoutAuditRequest, request: Request, current=Depends(get_current_user_optional)) -> dict[str, str]:
+    ip_addr = request.client.host if request.client else "127.0.0.1"
+    actor = current.get("email", payload.actor) if current else payload.actor
+    role = current.get("role", payload.role) if current else payload.role
+    with dl.engine.begin() as conn:
+        dl.audit_event(
+            conn, actor, role, "logout", f"user:{actor}", "success",
+            "Cierre de sesión de usuario", ip_address=ip_addr, module_name="Auth",
+        )
+    return {"status": "logged_out"}
 
 
 @app.get("/api/v1/auth/me")
@@ -400,9 +435,52 @@ def create_new_exception(payload: ExceptionCreateRequest, current=Depends(authen
 # ==============================================================================
 
 @app.get("/api/v1/audit")
-def get_audit_trail(limit: int = Query(default=100, ge=1, le=1000)) -> dict[str, Any]:
-    frame = audit_frame().head(limit)
+def get_audit_trail(
+    limit: int = Query(default=100, ge=1, le=1000),
+    actor: str | None = None,
+    module: str | None = None,
+    action: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+) -> dict[str, Any]:
+    frame = audit_frame()
+    if actor and "actor" in frame.columns:
+        frame = frame[frame["actor"].astype(str).str.contains(actor, case=False, na=False)]
+    if module and "module_name" in frame.columns:
+        frame = frame[frame["module_name"].astype(str).str.contains(module, case=False, na=False)]
+    if action and "action" in frame.columns:
+        frame = frame[frame["action"].astype(str).str.contains(action, case=False, na=False)]
+    if date_from and "occurred_at" in frame.columns:
+        frame = frame[frame["occurred_at"].astype(str).str.slice(0, 10) >= date_from[:10]]
+    if date_to and "occurred_at" in frame.columns:
+        frame = frame[frame["occurred_at"].astype(str).str.slice(0, 10) <= date_to[:10]]
+    frame = frame.head(limit)
     return {"items": frame.where(frame.notna(), None).to_dict(orient="records"), "total": len(frame)}
+
+
+class NavigationAuditRequest(BaseModel):
+    module_name: str = Field(min_length=1, max_length=100)
+    actor: str = Field(default="analyst@demo.local", max_length=160)
+    role: str = Field(default="Analista de ciberseguridad", max_length=100)
+
+
+@app.post("/api/v1/audit/navigation")
+def log_module_navigation(
+    payload: NavigationAuditRequest,
+    request: Request,
+    current=Depends(get_current_user_optional),
+) -> dict[str, str]:
+    ip_addr = request.client.host if request.client else "127.0.0.1"
+    actor = current.get("email", payload.actor) if current else payload.actor
+    role = current.get("role", payload.role) if current else payload.role
+    with dl.engine.begin() as conn:
+        dl.audit_event(
+            conn, actor, role, "module_navigation",
+            f"module:{payload.module_name}", "success",
+            f"Acceso al módulo {payload.module_name}",
+            ip_address=ip_addr, module_name=payload.module_name,
+        )
+    return {"status": "recorded"}
 
 
 # ==============================================================================
@@ -440,10 +518,20 @@ class ChatRequest(BaseModel):
     role: str = Field(default="Analista de ciberseguridad", max_length=100)
 
 
+@app.get("/api/v1/chat/history")
+def soc_chat_history(actor: str | None = None, limit: int = Query(default=40, ge=1, le=200)) -> dict[str, Any]:
+    items = dl.get_chat_history(actor=actor, limit=limit)
+    return {"items": items, "total": len(items)}
+
+
 @app.post("/api/v1/chat")
-def soc_chat(payload: ChatRequest) -> dict[str, Any]:
-    msg = payload.message.strip().lower()
-    en = payload.lang == "en"
+def soc_chat(payload: ChatRequest, request: Request, current=Depends(get_current_user_optional)) -> dict[str, Any]:
+    from gemini_service import process_chat_message
+
+    actor = current.get("email", payload.actor) if current else payload.actor
+    role = current.get("role", payload.role) if current else payload.role
+    ip_addr = request.client.host if request.client else "127.0.0.1"
+
     metrics = dashboard_metrics()
     accounts_df = account_frame()
     findings_df = finding_frame()
@@ -461,59 +549,36 @@ def soc_chat(payload: ChatRequest) -> dict[str, Any]:
     top_rows = accounts_df.head(3).to_dict(orient="records") if len(accounts_df) else []
     top_names = ", ".join(f"{r.get('username')} (score {r.get('risk_score')})" for r in top_rows)
 
-    if any(k in msg for k in ("huérfan", "huerfan", "orphan", "inactiv", "r01")):
-        reply = (
-            f"Rule R01 detected {orphans} inactive or potentially orphaned accounts out of {total_acc} total AD identities (threshold >= 90 days or missing lastLogon). Recommendation: verify ownership before disabling."
-            if en else
-            f"La regla R01 detectó {orphans} cuentas inactivas o potencialmente huérfanas de un total de {total_acc} identidades AD (umbral >= 90 días o sin registro lastLogon). Recomendación: verificar titularidad antes de deshabilitar."
-        )
-    elif any(k in msg for k in ("privileg", "admin", "r02", "r03", "r05", "excesiv")):
-        reply = (
-            f"There are {excessive} identities with high/excessive risk privileges and {crit_f} critical findings (Rule R05: membership outside ALLOWED_PRIVILEGES). Top risk accounts: {top_names}."
-            if en else
-            f"Se registran {excessive} identidades con privilegios excesivos o riesgo alto y {crit_f} hallazgos críticos (Regla R05: membresía fuera de ALLOWED_PRIVILEGES). Cuentas de mayor riesgo: {top_names}."
-        )
-    elif any(k in msg for k in ("servici", "service", "spn", "kerberoast", "r04", "contraseñ", "password")):
-        reply = (
-            f"Rule R04 identified {svc_no_exp} service/SPN accounts with password_never_expires enabled, exposed to Kerberoasting (MITRE ATT&CK T1558.003). Recommended remediation: migrate to Group Managed Service Accounts (gMSA)."
-            if en else
-            f"La regla R04 identificó {svc_no_exp} cuentas de servicio/SPN con password_never_expires activo, expuestas a Kerberoasting (MITRE ATT&CK T1558.003). Remediación recomendada: migrar a Group Managed Service Accounts (gMSA)."
-        )
-    elif any(k in msg for k in ("modelo", "model", "ia", "ai", "random forest", "xgboost", "isolation", "optuna", "ml")):
-        reply = (
-            "OrphanHunter evaluates three ML models as a read-only second opinion: M1 Random Forest (Test Accuracy 0.7647, F1-Macro 0.7263, ROC-AUC 0.9010), M2 XGBoost (Accuracy 0.7059, F1-Macro 0.6778, ROC-AUC 0.8712), and M3 Isolation Forest (Precision@10 = 0.9000 at the 90th percentile)."
-            if en else
-            "OrphanHunter evalúa tres modelos de IA como segunda opinión en solo lectura: M1 Random Forest (Exactitud 0.7647, F1-Macro 0.7263, ROC-AUC 0.9010), M2 XGBoost (Exactitud 0.7059, F1-Macro 0.6778, ROC-AUC 0.8712) y M3 Isolation Forest (Precision@10 = 0.9000 calibrado al percentil 90)."
-        )
-    elif any(k in msg for k in ("ticket", "remedi", "audit", "bitácora", "bitacora", "iso", "mitre")):
-        reply = (
-            f"Currently there are {open_t} active remediation tickets and full immutable logging in audit_logs aligned with ISO/IEC 27001:2022 A.8.2 and MITRE ATT&CK (T1078, T1098, T1558.003, T1069.002). All directory operations remain strictly read-only."
-            if en else
-            f"Actualmente hay {open_t} tickets de remediación activos y registro inmutable en audit_logs alineado con ISO/IEC 27001:2022 A.8.2 y MITRE ATT&CK (T1078, T1098, T1558.003, T1069.002). Todas las operaciones sobre Active Directory permanecen en modo solo lectura."
-        )
-    elif any(k in msg for k in ("top", "crític", "critic", "mayor riesgo", "highest", "worst")):
-        reply = (
-            f"Top 3 highest-risk identities in PostgreSQL right now: {top_names}. You can inspect their exact deterministic score breakdown in the Identity Inventory or Findings module."
-            if en else
-            f"Las 3 identidades con mayor puntaje de riesgo en PostgreSQL en este momento son: {top_names}. Puedes revisar su desglose exacto de reglas en Inventario de Cuentas o Hallazgos."
-        )
-    else:
-        reply = (
-            f"OrphanHunter SOC Summary: {total_acc} AD accounts monitored, {open_f} open findings ({crit_f} Critical, {high_f} High), {orphans} inactive/orphan candidates (R01), {svc_no_exp} service accounts without password expiry (R04), and {open_t} active tickets. Ask me about orphan accounts, privileges, service accounts, ML models, or top critical identities."
-            if en else
-            f"Resumen SOC de OrphanHunter: {total_acc} cuentas AD monitoreadas, {open_f} hallazgos abiertos ({crit_f} Críticos, {high_f} Altos), {orphans} cuentas inactivas/huérfanas (R01), {svc_no_exp} cuentas de servicio con clave eterna (R04) y {open_t} tickets activos. Puedes preguntarme por cuentas huérfanas, privilegios, cuentas de servicio, modelos de IA o top cuentas críticas."
-        )
+    telemetry = {
+        "accounts": total_acc,
+        "orphans": orphans,
+        "excessive": excessive,
+        "service_no_expiry": svc_no_exp,
+        "open_findings": open_f,
+        "critical_findings": crit_f,
+        "high_findings": high_f,
+        "open_tickets": open_t,
+        "top_names": top_names,
+    }
+
+    ai_res = process_chat_message(payload.message, payload.lang, telemetry)
+    reply = ai_res["reply"]
+    action = ai_res.get("action")
+    provider = ai_res.get("provider", "deterministic-fallback")
 
     try:
+        dl.save_chat_message(actor, role, payload.channel, payload.lang, "user", payload.message.strip(), None, "user-input")
+        dl.save_chat_message(actor, role, payload.channel, payload.lang, "bot", reply, action, provider)
         with dl.engine.begin() as conn:
             dl.audit_event(
                 conn,
-                payload.actor,
-                payload.role,
+                actor,
+                role,
                 f"chatbot_{payload.channel}",
-                f"lang:{payload.lang}",
+                f"lang:{payload.lang};provider:{provider}",
                 "success",
-                f"Consulta SOC ({payload.channel}/{payload.lang}): {payload.message[:140]}",
+                f"Consulta SOC ({payload.channel}/{payload.lang}): {payload.message[:120]}" + (f" [action={action}]" if action else ""),
+                ip_address=ip_addr,
                 module_name="SOC Chatbot",
             )
     except Exception:
@@ -521,6 +586,8 @@ def soc_chat(payload: ChatRequest) -> dict[str, Any]:
 
     return {
         "reply": reply,
+        "action": action,
+        "provider": provider,
         "lang": payload.lang,
         "channel": payload.channel,
         "telemetry": {

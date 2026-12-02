@@ -31,7 +31,11 @@ import {
   getTrainingJobs,
   getUsers,
   getGeneralReportDownloadUrl,
+  logNavigationApi,
+  logoutApi,
+  setAuthToken,
 } from './services/api'
+import { useLanguage } from './i18n'
 import { Sidebar } from './components/layout/Sidebar'
 import { Header } from './components/layout/Header'
 import { SecurityOverview } from './features/dashboard/SecurityOverview'
@@ -103,11 +107,14 @@ const INITIAL_NOTIFICATIONS: SecurityNotification[] = [
 ]
 
 export function App() {
+  const { lang, setLang } = useLanguage()
+  const en = lang === 'en'
   const [theme, setTheme] = useState<ThemeMode>(() => {
     return (localStorage.getItem('caso16_theme') as ThemeMode) || 'dark'
   })
   const [currentNav, setCurrentNav] = useState<NavItemKey>('dashboard')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
 
   // Estado de Autenticación Principal (Pantalla de Login Completa)
@@ -185,9 +192,18 @@ export function App() {
   }
 
   const handleLogout = () => {
+    void logoutApi(user.email, user.role).catch(() => {})
+    setAuthToken(null)
     setIsAuthenticated(false)
     localStorage.removeItem('caso16_authenticated')
     showToast('Sesión cerrada. Regresando a la pantalla de inicio de sesión.')
+  }
+
+  const handleSelectNav = (nav: NavItemKey) => {
+    setCurrentNav(nav)
+    if (isAuthenticated) {
+      void logNavigationApi(nav, user.email, user.role).catch(() => {})
+    }
   }
 
   // Manejo de Notificaciones
@@ -275,7 +291,7 @@ export function App() {
       {/* SIDEBAR NAVEGACIÓN — ESTRUCTURA SOC OPTIMIZADA */}
       <Sidebar
         currentNav={currentNav}
-        onSelectNav={setCurrentNav}
+        onSelectNav={handleSelectNav}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
         user={user}
@@ -286,6 +302,8 @@ export function App() {
         }}
         onOpenLoginModal={() => setIsLoginOpen(true)}
         onLogout={handleLogout}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
       {/* ÁREA PRINCIPAL */}
@@ -305,6 +323,7 @@ export function App() {
           onOpenNotifications={() => setIsNotificationsOpen(true)}
           onOpenLoginModal={() => setIsLoginOpen(true)}
           onLogout={handleLogout}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
         />
 
         <main className="page-content">
@@ -314,7 +333,8 @@ export function App() {
               dashboard={dashboard}
               health={health}
               topAccounts={accounts}
-              onSelectNav={setCurrentNav}
+              findings={findings}
+              onSelectNav={handleSelectNav}
               onExportReport={handleExportGeneral}
               onRefresh={loadAllData}
             />
@@ -345,10 +365,10 @@ export function App() {
           {currentNav === 'directories' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
               <div className="card">
-                <div className="page-eyebrow">FUENTES DE IDENTIDAD ACTIVAS (M04)</div>
-                <h2 className="page-title" style={{ fontSize: '24px' }}>Directorios Active Directory / LDAP</h2>
+                <div className="page-eyebrow">{en ? 'ACTIVE IDENTITY SOURCES (M04)' : 'FUENTES DE IDENTIDAD ACTIVAS (M04)'}</div>
+                <h2 className="page-title" style={{ fontSize: '24px' }}>{en ? 'Active Directory / LDAP Directories' : 'Directorios Active Directory / LDAP'}</h2>
                 <p className="page-desc" style={{ margin: '4px 0 16px' }}>
-                  Conectores configurados sobre el Dataset de Telemetría SharpHound AD.
+                  {en ? 'Configured connectors over SharpHound AD Telemetry Dataset.' : 'Conectores configurados sobre el Dataset de Telemetría SharpHound AD.'}
                 </p>
                 <div className="grid-cols-2">
                   {directories.map((dir) => (
@@ -359,10 +379,10 @@ export function App() {
                         <span className="badge success">{dir.status}</span>
                       </div>
                       <div style={{ fontSize: '12px', color: 'var(--muted-foreground)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        <div>Dominio: <code>{dir.domain}</code></div>
-                        <div>Servidor: <code>{dir.server_url}</code></div>
-                        <div>Cuentas Sincronizadas: <strong>{dir.accounts_count}</strong></div>
-                        <div>Última Sincronización: {new Date(dir.last_sync_at).toLocaleString('es-PE')}</div>
+                        <div>{en ? 'Domain:' : 'Dominio:'} <code>{dir.domain}</code></div>
+                        <div>{en ? 'Server:' : 'Servidor:'} <code>{dir.server_url}</code></div>
+                        <div>{en ? 'Synced Accounts:' : 'Cuentas Sincronizadas:'} <strong>{dir.accounts_count}</strong></div>
+                        <div>{en ? 'Last Sync:' : 'Última Sincronización:'} {new Date(dir.last_sync_at).toLocaleString(en ? 'en-US' : 'es-PE')}</div>
                       </div>
                     </div>
                   ))}
@@ -384,19 +404,19 @@ export function App() {
           {currentNav === 'rules' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
               <div className="card">
-                <div className="page-eyebrow">CATÁLOGO DE AUDITORÍA REGULATORIA</div>
-                <h2 className="page-title" style={{ fontSize: '24px' }}>Reglas de Detección Determinista (R01–R06)</h2>
+                <div className="page-eyebrow">{en ? 'REGULATORY AUDIT CATALOG' : 'CATÁLOGO DE AUDITORÍA REGULATORIA'}</div>
+                <h2 className="page-title" style={{ fontSize: '24px' }}>{en ? 'Deterministic Detection Rules (R01–R06)' : 'Reglas de Detección Determinista (R01–R06)'}</h2>
                 <p className="page-desc" style={{ margin: '4px 0 16px' }}>
-                  Reglas matemáticas y lógicas verificables que fundamentan los hallazgos de seguridad sin opacidad.
+                  {en ? 'Verifiable mathematical and logical rules behind security findings without black-box opacity.' : 'Reglas matemáticas y lógicas verificables que fundamentan los hallazgos de seguridad sin opacidad.'}
                 </p>
                 <div className="grid-cols-2">
                   {[
-                    { id: 'R01', name: 'Inactividad Prolongada', desc: 'Cuenta sin inicio de sesión durante 90 días o más (lastLogon / lastLogonTimestamp).', sev: 'Medio', iso: 'A.8.2' },
-                    { id: 'R02', name: 'Privilegio Administrativo sin Justificación', desc: 'Cuenta perteneciente a grupos Domain Admins sin justificación formal verificada.', sev: 'Alto', iso: 'A.9.2' },
-                    { id: 'R03', name: 'Cuenta Administrativa Duplicada', desc: 'Existencia de cuentas administrativas redundantes o clones sin supervisión.', sev: 'Medio', iso: 'A.9.2' },
-                    { id: 'R04', name: 'Contraseña de Servicio no Expira', desc: 'Cuenta de tipo servicio con flag pwdNeverExpires activo.', sev: 'Alto', iso: 'A.9.4' },
-                    { id: 'R05', name: 'Privilegios Inconsistentes', desc: 'Asignación de roles fuera de la política permitida de mínimo privilegio.', sev: 'Crítico', iso: 'A.8.2' },
-                    { id: 'R06', name: 'Riesgo Alto sin Revisión', desc: 'Identidad con score de riesgo acumulado ≥ 60 sin revisión formal en más de 90 días.', sev: 'Alto', iso: 'A.9.4' },
+                    { id: 'R01', name: en ? 'Prolonged Inactivity' : 'Inactividad Prolongada', desc: en ? 'Account without logon for 90 days or more (lastLogon / lastLogonTimestamp).' : 'Cuenta sin inicio de sesión durante 90 días o más (lastLogon / lastLogonTimestamp).', sev: en ? 'Medium' : 'Medio', sevKey: 'medium', iso: 'A.8.2' },
+                    { id: 'R02', name: en ? 'Unjustified Admin Privilege' : 'Privilegio Administrativo sin Justificación', desc: en ? 'Account in admin groups without verified formal justification.' : 'Cuenta perteneciente a grupos Domain Admins sin justificación formal verificada.', sev: en ? 'High' : 'Alto', sevKey: 'high', iso: 'A.9.2' },
+                    { id: 'R03', name: en ? 'Duplicate Admin Account' : 'Cuenta Administrativa Duplicada', desc: en ? 'Redundant or cloned administrative accounts without supervision.' : 'Existencia de cuentas administrativas redundantes o clones sin supervisión.', sev: en ? 'Medium' : 'Medio', sevKey: 'medium', iso: 'A.9.2' },
+                    { id: 'R04', name: en ? 'Service Password Never Expires' : 'Contraseña de Servicio no Expira', desc: en ? 'Service/SPN account with pwdNeverExpires flag enabled.' : 'Cuenta de tipo servicio con flag pwdNeverExpires activo.', sev: en ? 'High' : 'Alto', sevKey: 'high', iso: 'A.9.4' },
+                    { id: 'R05', name: en ? 'Inconsistent Privileges' : 'Privilegios Inconsistentes', desc: en ? 'Role assignment outside the least-privilege baseline policy.' : 'Asignación de roles fuera de la política permitida de mínimo privilegio.', sev: en ? 'Critical' : 'Crítico', sevKey: 'critical', iso: 'A.8.2' },
+                    { id: 'R06', name: en ? 'High Risk Without Review' : 'Riesgo Alto sin Revisión', desc: en ? 'Identity with risk score ≥ 60 without formal review in over 90 days.' : 'Identidad con score de riesgo acumulado ≥ 60 sin revisión formal en más de 90 días.', sev: en ? 'High' : 'Alto', sevKey: 'high', iso: 'A.9.4' },
                   ].map((rule) => (
                     <div key={rule.id} className="card" style={{ background: 'var(--surface-elevated)' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
@@ -404,7 +424,7 @@ export function App() {
                           <FileCode size={18} color="var(--primary)" />
                           <strong style={{ fontSize: '15px' }}>{rule.id}: {rule.name}</strong>
                         </div>
-                        <span className={`badge ${rule.sev === 'Crítico' ? 'critical' : rule.sev === 'Alto' ? 'high' : 'medium'}`}>
+                        <span className={`badge ${rule.sevKey}`}>
                           {rule.sev}
                         </span>
                       </div>
@@ -412,7 +432,7 @@ export function App() {
                         {rule.desc}
                       </p>
                       <div style={{ marginTop: '10px', fontSize: '11px', color: 'var(--muted-foreground)', opacity: 0.8, fontFamily: 'var(--font-mono)' }}>
-                        Control de Seguridad: ISO/IEC 27001 {rule.iso}
+                        {en ? 'Security Control:' : 'Control de Seguridad:'} ISO/IEC 27001 {rule.iso}
                       </div>
                     </div>
                   ))}
@@ -455,8 +475,13 @@ export function App() {
         onLogin={handleLogin}
       />
 
-      {/* CHATBOT SOC POR VOZ Y TEXTO (BILINGÜE ES/EN) */}
-      <SocChatbot user={user} onAfterInteraction={loadAllData} />
+      {/* CHATBOT SOC POR VOZ Y TEXTO (BILINGÜE ES/EN + GEMINI + COMANDOS UI) */}
+      <SocChatbot
+        user={user}
+        onAfterInteraction={loadAllData}
+        onSetTheme={setTheme}
+        onSetLang={setLang}
+      />
 
       {/* TOAST DE FEEDBACK OPERATIVO */}
       {toastMessage && (

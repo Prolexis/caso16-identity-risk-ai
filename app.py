@@ -12,6 +12,7 @@ import streamlit as st
 import security
 from analytics_ui import render_descriptive, render_evaluation, render_inference, render_metadata, render_upload
 from optuna_ui import render_training
+from streamlit_ml_view import render_ml_center
 from reporting import build_report, traceability
 from data_layer import (
     RULES,
@@ -63,6 +64,27 @@ SEVERITY_COLORS = {
 
 
 def inject_custom_styles() -> None:
+    is_light = st.session_state.get("ui_theme", "dark") == "light"
+    if is_light:
+        st.markdown(
+            """
+            <style>
+            .stApp { background: #f5f7fb; color: #0f172a; }
+            [data-testid="stSidebar"] { background: #ffffff; border-right: 1px solid #e2e8f0; }
+            [data-testid="stMetric"] {
+                background: #ffffff;
+                border: 1px solid #e2e8f0 !important;
+                border-radius: 12px !important;
+                padding: 16px 18px !important;
+                box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+            }
+            [data-testid="stMetricLabel"] { color: #475569 !important; font-weight: 600 !important; }
+            [data-testid="stMetricValue"] { color: #0f172a !important; font-weight: 700 !important; }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+        return
     st.markdown(
         """
         <style>
@@ -744,10 +766,21 @@ def main() -> None:
     with st.sidebar:
         st.title("🛡️ CASO16 · SOC")
         st.caption(f"👤 **{st.session_state.actor}**\n\n🛡️ {st.session_state.role}")
+        theme_choice = st.radio(
+            "Tema visual",
+            ["Oscuro", "Claro"],
+            index=1 if st.session_state.get("ui_theme", "dark") == "light" else 0,
+            horizontal=True,
+        )
+        new_theme = "light" if theme_choice == "Claro" else "dark"
+        if new_theme != st.session_state.get("ui_theme", "dark"):
+            st.session_state["ui_theme"] = new_theme
+            st.rerun()
         page = st.radio(
             "Navegación",
             [
                 "Dashboard",
+                "Centro ML (M1/M2/M3)",
                 "Inventario",
                 "Datos descriptivos",
                 "Entrenamiento",
@@ -775,6 +808,8 @@ def main() -> None:
 
     if page == "Dashboard":
         render_dashboard()
+    elif page == "Centro ML (M1/M2/M3)":
+        render_ml_center()
     elif page == "Inventario":
         render_inventory()
         render_metadata(account_frame())

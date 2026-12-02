@@ -1,27 +1,24 @@
-import React from 'react'
+import React, { useState } from 'react'
 import {
   ShieldAlert,
   Users,
-  UserX,
-  KeyRound,
   AlertTriangle,
-  CheckCircle,
   Clock,
-  Lock,
-  ArrowUpRight,
-  TrendingUp,
   FileSpreadsheet,
-  Layers,
   ChevronRight,
+  ChevronLeft,
   RefreshCw,
   Sparkles,
+  ChevronDown,
 } from 'lucide-react'
-import { DashboardResponse, DirectoryAccount, HealthResponse, NavItemKey } from '../../types'
+import { DashboardResponse, DirectoryAccount, HealthResponse, NavItemKey, SecurityFinding } from '../../types'
+import { useLanguage } from '../../i18n'
 
 interface SecurityOverviewProps {
   dashboard?: DashboardResponse | null
   health?: HealthResponse | null
   topAccounts: DirectoryAccount[]
+  findings?: SecurityFinding[]
   onSelectNav: (key: NavItemKey) => void
   onSelectAccount?: (account: DirectoryAccount) => void
   onExportReport: (format: 'pdf' | 'docx' | 'xlsx') => void
@@ -32,220 +29,208 @@ export const SecurityOverview: React.FC<SecurityOverviewProps> = ({
   dashboard,
   health,
   topAccounts,
+  findings = [],
   onSelectNav,
   onSelectAccount,
   onExportReport,
   onRefresh,
 }) => {
+  const { lang } = useLanguage()
+  const en = lang === 'en'
+  const [page, setPage] = useState(0)
+  const pageSize = 5
+
   const totalAccounts = dashboard?.accounts ?? 113
-  const inactiveAccounts = dashboard?.inactive ?? 81
+  const inactiveAccounts = dashboard?.inactive ?? 84
   const excessivePrivs = dashboard?.excessive ?? 64
-  const openFindings = dashboard?.open_findings ?? 269
+  const openFindings = dashboard?.open_findings ?? (findings.length || 273)
   const svcNoExpiry = dashboard?.service_no_expiry ?? 17
-  const totalRisk = dashboard?.risk_total ?? 6671
+  const totalRisk = dashboard?.risk_total ?? 6844
+
+  const critCount = findings.length ? findings.filter((f) => f.severity === 'Crítico').length : 44
+  const highCount = findings.length ? findings.filter((f) => f.severity === 'Alto').length : 107
+  const medCount = findings.length ? findings.filter((f) => f.severity === 'Medio').length : 122
+  const sevTotal = Math.max(1, critCount + highCount + medCount)
+
+  const ruleCount = (id: string, fallback: number) =>
+    findings.length ? findings.filter((f) => f.rule_id === id).length : fallback
+  const r01 = ruleCount('R01', 84)
+  const r02 = ruleCount('R02', 32)
+  const r03 = ruleCount('R03', 37)
+  const r04 = ruleCount('R04', 17)
+  const r05 = ruleCount('R05', 44)
+  const r06 = ruleCount('R06', 59)
+  const maxRule = Math.max(1, r01, r02, r03, r04, r05, r06)
+
+  const totalPages = Math.max(1, Math.ceil(topAccounts.length / pageSize))
+  const pagedAccounts = topAccounts.slice(page * pageSize, (page + 1) * pageSize)
 
   return (
-    <div className="security-overview-container" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* HERO BANNER EMPRESARIAL — LEGIBLE EN MODO CLARO Y OSCURO */}
-      <div className="page-hero-banner">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '18px' }}>
+    <div className="security-overview-container" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {/* ENCABEZADO COMPACTO */}
+      <div className="page-hero-banner" style={{ padding: '18px 22px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
           <div>
-            <div className="page-eyebrow">MONITOREO DE IDENTIDADES Y PRIVILEGIOS · ACTIVE DIRECTORY</div>
-            <h1 className="page-title">Security Overview</h1>
-            <p className="page-desc">
-              Monitoreo inteligente de identidades, privilegios y riesgos de ciberseguridad sobre dominios AD de SharpHound
-              (PHANTOM.CORP, WRAITH.CORP, ESC1.LOCAL, GHOST.CORP).
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+              <span className="page-eyebrow" style={{ margin: 0 }}>
+                {en ? 'ACTIVE DIRECTORY · 4 DOMAINS' : 'ACTIVE DIRECTORY · 4 DOMINIOS'}
+              </span>
+              <span className="badge low" style={{ fontSize: '10px', padding: '2px 7px' }}>
+                {health?.status === 'ok' ? (en ? '6 Active Rules' : '6 Reglas Activas') : (en ? 'Offline' : 'Sin conexión')}
+              </span>
+            </div>
+            <h1 className="page-title" style={{ fontSize: '22px', margin: 0 }}>
+              {en ? 'Security Center' : 'Centro de Seguridad'}
+            </h1>
+            <p className="page-desc" style={{ margin: '3px 0 0', fontSize: '12.5px' }}>
+              {en ? 'Identity risk analysis & privilege governance' : 'Análisis de identidades, cuentas huérfanas y privilegios'}
             </p>
           </div>
-          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             {onRefresh && (
-              <button className="btn btn-secondary btn-sm" onClick={onRefresh} title="Sincronizar telemetría">
-                <RefreshCw size={13} /> Sincronizar
+              <button className="btn btn-secondary btn-sm" onClick={onRefresh} title={en ? 'Sync telemetry' : 'Sincronizar telemetría'}>
+                <RefreshCw size={13} /> {en ? 'Sync' : 'Sincronizar'}
               </button>
             )}
             <button className="btn btn-secondary btn-sm" onClick={() => onExportReport('pdf')}>
-              <FileSpreadsheet size={13} /> Exportar PDF
+              <FileSpreadsheet size={13} /> PDF
             </button>
             <button className="btn btn-secondary btn-sm" onClick={() => onExportReport('xlsx')}>
-              <FileSpreadsheet size={13} /> Exportar Excel
+              <FileSpreadsheet size={13} /> Excel
             </button>
             <button className="btn btn-primary btn-sm" onClick={() => onSelectNav('ai-training-center')}>
-              <Sparkles size={14} /> AI Training Center
+              <Sparkles size={13} /> {en ? 'AI Lab' : 'Laboratorio IA'}
             </button>
           </div>
         </div>
       </div>
 
-      {/* 8 KPI CARDS ENTERPRISE CON FONDO UNIFORME Y CLICKEABLES */}
+      {/* PRIMERA FILA: 4 KPI PRINCIPALES */}
       <div className="grid-cols-4">
-        {/* KPI 1 */}
         <div
           className="kpi-card-enterprise"
+          role="button"
+          tabIndex={0}
           onClick={() => onSelectNav('identities')}
-          title="Ver inventario completo de identidades"
+          onKeyDown={(e) => e.key === 'Enter' && onSelectNav('identities')}
         >
           <div className="kpi-card-top">
-            <span className="kpi-card-label">Cuentas Monitoreadas</span>
+            <span className="kpi-card-label">{en ? 'Monitored Identities' : 'Identidades Monitorizadas'}</span>
             <div className="kpi-card-icon-container">
               <Users size={17} />
             </div>
           </div>
           <div className="kpi-card-value">{totalAccounts}</div>
           <div className="kpi-card-subtext">
-            <span>4 dominios AD</span>
-            <span className="kpi-card-tag" style={{ color: 'var(--primary)' }}>SharpHound AD</span>
+            <span>{en ? '4 AD domains' : '4 dominios AD'}</span>
+            <span className="kpi-card-tag" style={{ color: 'var(--primary)' }}>SharpHound</span>
           </div>
         </div>
 
-        {/* KPI 2 */}
         <div
           className="kpi-card-enterprise"
-          onClick={() => onSelectNav('orphans')}
-          title="Ver cuentas huérfanas inactivas"
+          role="button"
+          tabIndex={0}
+          onClick={() => onSelectNav('excessive-privs')}
+          onKeyDown={(e) => e.key === 'Enter' && onSelectNav('excessive-privs')}
         >
           <div className="kpi-card-top">
-            <span className="kpi-card-label">Cuentas Inactivas (≥90d)</span>
-            <div className="kpi-card-icon-container warning">
-              <Clock size={17} />
-            </div>
-          </div>
-          <div className="kpi-card-value">{inactiveAccounts}</div>
-          <div className="kpi-card-subtext">
-            <span>Regla R01 activa</span>
-            <span className="kpi-card-tag" style={{ color: 'var(--warning)' }}>71.7% inventario</span>
-          </div>
-        </div>
-
-        {/* KPI 3 */}
-        <div
-          className="kpi-card-enterprise"
-          onClick={() => onSelectNav('findings')}
-          title="Ver hallazgos de alto y crítico riesgo"
-        >
-          <div className="kpi-card-top">
-            <span className="kpi-card-label">Riesgo Alto o Crítico</span>
+            <span className="kpi-card-label">{en ? 'Critical & High Risk' : 'Riesgos Críticos y Altos'}</span>
             <div className="kpi-card-icon-container danger">
               <ShieldAlert size={17} />
             </div>
           </div>
           <div className="kpi-card-value">{excessivePrivs}</div>
           <div className="kpi-card-subtext">
-            <span>Score ponderado ≥ 60</span>
-            <span className="kpi-card-tag" style={{ color: 'var(--destructive)' }}>Prioridad SOC</span>
+            <span>Score ≥ 60</span>
+            <span className="kpi-card-tag" style={{ color: 'var(--destructive)' }}>{en ? 'SOC Priority' : 'Prioridad SOC'}</span>
           </div>
         </div>
 
-        {/* KPI 4 */}
         <div
           className="kpi-card-enterprise"
+          role="button"
+          tabIndex={0}
           onClick={() => onSelectNav('findings')}
-          title="Ver todos los hallazgos abiertos"
+          onKeyDown={(e) => e.key === 'Enter' && onSelectNav('findings')}
         >
           <div className="kpi-card-top">
-            <span className="kpi-card-label">Hallazgos Abiertos</span>
+            <span className="kpi-card-label">{en ? 'Open Findings' : 'Hallazgos Abiertos'}</span>
             <div className="kpi-card-icon-container warning">
               <AlertTriangle size={17} />
             </div>
           </div>
           <div className="kpi-card-value">{openFindings}</div>
           <div className="kpi-card-subtext">
-            <span>Reglas R01–R06</span>
-            <span className="kpi-card-tag" style={{ color: 'var(--warning)' }}>269 activos</span>
+            <span>{en ? 'Rules R01–R06' : 'Reglas R01–R06'}</span>
+            <span className="kpi-card-tag" style={{ color: 'var(--warning)' }}>{en ? 'Active' : 'Activos'}</span>
           </div>
         </div>
 
-        {/* KPI 5 */}
         <div
           className="kpi-card-enterprise"
-          onClick={() => onSelectNav('excessive-privs')}
-          title="Ver cuentas de servicio sin expiración"
+          role="button"
+          tabIndex={0}
+          onClick={() => onSelectNav('orphans')}
+          onKeyDown={(e) => e.key === 'Enter' && onSelectNav('orphans')}
         >
           <div className="kpi-card-top">
-            <span className="kpi-card-label">Servicios sin Expiración</span>
-            <div className="kpi-card-icon-container danger">
-              <Lock size={17} />
-            </div>
-          </div>
-          <div className="kpi-card-value">{svcNoExpiry}</div>
-          <div className="kpi-card-subtext">
-            <span>Regla R04 (Clave eterna)</span>
-            <span className="kpi-card-tag" style={{ color: 'var(--destructive)' }}>SPN sin rotación</span>
-          </div>
-        </div>
-
-        {/* KPI 6 */}
-        <div
-          className="kpi-card-enterprise"
-          onClick={() => onSelectNav('security-monitor')}
-          title="Ver desglose del puntaje global"
-        >
-          <div className="kpi-card-top">
-            <span className="kpi-card-label">Puntaje de Riesgo Acumulado</span>
-            <div className="kpi-card-icon-container">
-              <TrendingUp size={17} />
-            </div>
-          </div>
-          <div className="kpi-card-value">{totalRisk.toLocaleString()}</div>
-          <div className="kpi-card-subtext">
-            <span>Severidad total</span>
-            <span className="kpi-card-tag" style={{ color: 'var(--primary)' }}>Índice global</span>
-          </div>
-        </div>
-
-        {/* KPI 7 */}
-        <div
-          className="kpi-card-enterprise"
-          onClick={() => onSelectNav('excessive-privs')}
-          title="Ver administradores sin justificación"
-        >
-          <div className="kpi-card-top">
-            <span className="kpi-card-label">Admins sin Justificación</span>
+            <span className="kpi-card-label">{en ? 'Inactive Accounts (R01)' : 'Cuentas Inactivas (R01)'}</span>
             <div className="kpi-card-icon-container warning">
-              <KeyRound size={17} />
+              <Clock size={17} />
             </div>
           </div>
-          <div className="kpi-card-value">32</div>
+          <div className="kpi-card-value">{inactiveAccounts}</div>
           <div className="kpi-card-subtext">
-            <span>Regla R02 activa</span>
-            <span className="kpi-card-tag" style={{ color: 'var(--warning)' }}>Revisión requerida</span>
-          </div>
-        </div>
-
-        {/* KPI 8 */}
-        <div
-          className="kpi-card-enterprise"
-          onClick={() => onSelectNav('policies')}
-          title="Ver marco de control y políticas"
-        >
-          <div className="kpi-card-top">
-            <span className="kpi-card-label">Evaluación Marco ISO 27001</span>
-            <div className="kpi-card-icon-container success">
-              <CheckCircle size={17} />
-            </div>
-          </div>
-          <div className="kpi-card-value">A.8.2</div>
-          <div className="kpi-card-subtext">
-            <span>Control de privilegios</span>
-            <span className="kpi-card-tag" style={{ color: 'var(--success)' }}>Referencia analítica</span>
+            <span>≥ 90d / no logon</span>
+            <span className="kpi-card-tag" style={{ color: 'var(--warning)' }}>
+              {Math.round((inactiveAccounts / Math.max(1, totalAccounts)) * 100)}%
+            </span>
           </div>
         </div>
       </div>
 
-      {/* GRÁFICOS VISUALES */}
+      {/* DIVULGACIÓN PROGRESIVA: INDICADORES SECUNDARIOS */}
+      <details>
+        <summary className="disclosure-summary">
+          <ChevronDown size={14} />
+          {en ? 'Secondary telemetry & compliance indicators (R02, R04, ISO 27001)' : 'Indicadores secundarios y cumplimiento (R02, R04, ISO 27001)'}
+        </summary>
+        <div className="compact-stat-strip" style={{ marginTop: '10px' }}>
+          <div className="compact-stat-item" onClick={() => onSelectNav('excessive-privs')}>
+            <span className="compact-stat-label">{en ? 'Service Accounts No Expiry (R04)' : 'Servicios Clave Eterna (R04)'}</span>
+            <span className="compact-stat-value" style={{ color: 'var(--destructive)' }}>{svcNoExpiry}</span>
+          </div>
+          <div className="compact-stat-item" onClick={() => onSelectNav('excessive-privs')}>
+            <span className="compact-stat-label">{en ? 'Unjustified Admins (R02)' : 'Admins sin Justificación (R02)'}</span>
+            <span className="compact-stat-value" style={{ color: 'var(--warning)' }}>32</span>
+          </div>
+          <div className="compact-stat-item" onClick={() => onSelectNav('findings')}>
+            <span className="compact-stat-label">{en ? 'Accumulated Risk Score' : 'Riesgo Acumulado'}</span>
+            <span className="compact-stat-value">{totalRisk.toLocaleString()}</span>
+          </div>
+          <div className="compact-stat-item" onClick={() => onSelectNav('policies')}>
+            <span className="compact-stat-label">{en ? 'ISO/IEC 27001 Control' : 'Control ISO/IEC 27001'}</span>
+            <span className="compact-stat-value" style={{ color: 'var(--success)' }}>A.8.2</span>
+          </div>
+        </div>
+      </details>
+
+      {/* SEGUNDA FILA: VISUALIZACIONES */}
       <div className="grid-cols-2">
-        {/* Distribución de Severidad */}
         <div className="card">
           <div className="card-header">
-            <span className="card-title">Distribución de Hallazgos por Severidad</span>
-            <span className="badge medium">269 Total</span>
+            <span className="card-title">{en ? 'Findings by Severity' : 'Hallazgos por Severidad'}</span>
+            <span className="badge medium">{openFindings} {en ? 'Total' : 'Total'}</span>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '12px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '8px' }}>
             {[
-              { label: 'Crítico', count: 44, pct: 16.4, color: 'var(--destructive)' },
-              { label: 'Alto', count: 107, pct: 39.8, color: 'var(--warning)' },
-              { label: 'Medio', count: 118, pct: 43.8, color: 'var(--secondary)' },
+              { label: en ? 'Critical' : 'Crítico', count: critCount, pct: Number(((critCount / sevTotal) * 100).toFixed(1)), color: 'var(--destructive)' },
+              { label: en ? 'High' : 'Alto', count: highCount, pct: Number(((highCount / sevTotal) * 100).toFixed(1)), color: 'var(--warning)' },
+              { label: en ? 'Medium' : 'Medio', count: medCount, pct: Number(((medCount / sevTotal) * 100).toFixed(1)), color: 'var(--primary)' },
             ].map((sev) => (
-              <div key={sev.label} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <div key={sev.label} style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
                   <span style={{ fontWeight: 600, color: sev.color }}>{sev.label}</span>
                   <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--muted-foreground)', fontSize: '12px' }}>
@@ -258,33 +243,29 @@ export const SecurityOverview: React.FC<SecurityOverviewProps> = ({
               </div>
             ))}
           </div>
-          <p style={{ fontSize: '12px', color: 'var(--muted-foreground)', marginTop: '18px', lineHeight: 1.5 }}>
-            Los hallazgos Críticos corresponden a inconsistencias de privilegios normativos (R05) y combinaciones de alto riesgo sin revisión formal (R06).
-          </p>
         </div>
 
-        {/* Distribución por Regla R01 a R06 */}
         <div className="card">
           <div className="card-header">
-            <span className="card-title">Incidencia por Regla Determinista (R01–R06)</span>
-            <span className="badge high">SharpHound AD</span>
+            <span className="card-title">{en ? 'Rule Distribution (R01–R06)' : 'Distribución por Regla (R01–R06)'}</span>
+            <span className="badge high">AD Telemetry</span>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '12px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '11px', marginTop: '8px' }}>
             {[
-              { id: 'R01', name: 'Inactividad prolongada (≥90d)', count: 81, max: 81, color: 'var(--primary)' },
-              { id: 'R06', name: 'Riesgo alto sin revisión', count: 58, max: 81, color: 'var(--destructive)' },
-              { id: 'R05', name: 'Privilegios inconsistentes', count: 44, max: 81, color: '#C026D3' },
-              { id: 'R03', name: 'Admin duplicado redundante', count: 37, max: 81, color: 'var(--warning)' },
-              { id: 'R02', name: 'Admin sin justificación', count: 32, max: 81, color: 'var(--secondary)' },
-              { id: 'R04', name: 'Servicio con clave eterna', count: 17, max: 81, color: 'var(--success)' },
+              { id: 'R01', name: en ? 'Prolonged inactivity (≥90d)' : 'Inactividad prolongada (≥90d)', count: r01, max: maxRule, color: 'var(--primary)' },
+              { id: 'R06', name: en ? 'High risk without review' : 'Riesgo alto sin revisión', count: r06, max: maxRule, color: 'var(--destructive)' },
+              { id: 'R05', name: en ? 'Out-of-baseline privileges' : 'Privilegios inconsistentes', count: r05, max: maxRule, color: 'var(--secondary)' },
+              { id: 'R03', name: en ? 'Duplicate admin account' : 'Admin duplicado', count: r03, max: maxRule, color: 'var(--warning)' },
+              { id: 'R02', name: en ? 'Unjustified admin privilege' : 'Admin sin justificación', count: r02, max: maxRule, color: 'var(--warning)' },
+              { id: 'R04', name: en ? 'Service password never expires' : 'Servicio con clave eterna', count: r04, max: maxRule, color: 'var(--success)' },
             ].map((rule) => (
               <div key={rule.id} style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span className="badge" style={{ minWidth: '45px', textAlign: 'center', background: 'var(--surface-elevated)', color: rule.color, border: '1px solid var(--border)' }}>
+                <span className="badge" style={{ minWidth: '42px', textAlign: 'center', background: 'var(--surface-elevated)', color: rule.color, border: '1px solid var(--border)' }}>
                   {rule.id}
                 </span>
                 <div style={{ flex: 1 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '3px' }}>
-                    <span style={{ color: 'var(--foreground)', fontSize: '12px' }}>{rule.name}</span>
+                    <span style={{ color: 'var(--foreground)' }}>{rule.name}</span>
                     <strong style={{ fontFamily: 'var(--font-mono)', color: rule.color }}>{rule.count}</strong>
                   </div>
                   <div style={{ width: '100%', height: '6px', background: 'var(--surface-elevated)', borderRadius: '3px', overflow: 'hidden' }}>
@@ -297,44 +278,55 @@ export const SecurityOverview: React.FC<SecurityOverviewProps> = ({
         </div>
       </div>
 
-      {/* TABLA DE IDENTIDADES PRIORIZADAS POR RIESGO */}
+      {/* SECCIÓN OPERATIVA: TABLA COMPACTA CON PAGINACIÓN */}
       <div className="card">
         <div className="card-header">
           <div>
-            <span className="card-title">Top Identidades Críticas con Mayor Puntuación de Riesgo</span>
-            <p style={{ fontSize: '12px', color: 'var(--muted-foreground)', margin: '4px 0 0' }}>
-              Cuentas que requieren atención prioritaria en el SOC debido a acumulación de violaciones normativas.
-            </p>
+            <span className="card-title">{en ? 'Priority Risk Identities' : 'Identidades Prioritarias por Riesgo'}</span>
           </div>
-          <button className="btn btn-secondary btn-sm" onClick={() => onSelectNav('identities')}>
-            Ver todas ({totalAccounts}) <ChevronRight size={14} />
-          </button>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <button
+              className="btn btn-secondary btn-sm"
+              disabled={page === 0}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              aria-label={en ? 'Previous page' : 'Página anterior'}
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <span style={{ fontSize: '12px', color: 'var(--muted-foreground)', fontFamily: 'var(--font-mono)' }}>
+              {page + 1}/{totalPages}
+            </span>
+            <button
+              className="btn btn-secondary btn-sm"
+              disabled={page + 1 >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+              aria-label={en ? 'Next page' : 'Página siguiente'}
+            >
+              <ChevronRight size={14} />
+            </button>
+            <button className="btn btn-secondary btn-sm" onClick={() => onSelectNav('identities')}>
+              {en ? 'View all' : 'Ver todas'} ({totalAccounts})
+            </button>
+          </div>
         </div>
 
-        <div className="data-table-container" style={{ marginTop: '12px' }}>
+        <div className="data-table-container">
           <table className="data-table">
             <thead>
               <tr>
-                <th>Identidad</th>
-                <th>Dominio AD</th>
-                <th>Tipo</th>
-                <th>Privilegios</th>
-                <th>Inactividad</th>
-                <th>Score de Riesgo</th>
-                <th>Severidad</th>
-                <th>Acción</th>
+                <th>{en ? 'Identity' : 'Identidad'}</th>
+                <th>{en ? 'Domain' : 'Dominio'}</th>
+                <th>{en ? 'Privileges' : 'Privilegios'}</th>
+                <th>{en ? 'Risk Score' : 'Score'}</th>
+                <th>{en ? 'Severity' : 'Severidad'}</th>
+                <th>{en ? 'Action' : 'Acción'}</th>
               </tr>
             </thead>
             <tbody>
-              {topAccounts.slice(0, 7).map((acc) => (
+              {pagedAccounts.map((acc) => (
                 <tr key={acc.id}>
                   <td>
-                    <div style={{ display: 'flex', flexDirection: 'column' }}>
-                      <strong style={{ color: 'var(--foreground)' }}>{acc.username}</strong>
-                      <span style={{ fontSize: '11px', color: 'var(--muted-foreground)', fontFamily: 'var(--font-mono)' }}>
-                        {acc.external_id}
-                      </span>
-                    </div>
+                    <strong style={{ color: 'var(--foreground)' }}>{acc.username}</strong>
                   </td>
                   <td>
                     <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px' }}>
@@ -342,18 +334,8 @@ export const SecurityOverview: React.FC<SecurityOverviewProps> = ({
                     </span>
                   </td>
                   <td>
-                    <span className={`badge ${acc.account_type === 'service' ? 'medium' : 'low'}`}>
-                      {acc.account_type}
-                    </span>
-                  </td>
-                  <td>
                     <span style={{ fontSize: '12px', color: acc.is_admin ? 'var(--destructive)' : 'var(--muted-foreground)', fontWeight: acc.is_admin ? 600 : 400 }}>
-                      {acc.is_admin ? '🛡️ Domain Admin' : 'Domain User'}
-                    </span>
-                  </td>
-                  <td>
-                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px' }}>
-                      {acc.last_activity ? acc.last_activity : 'Sin logon registrado'}
+                      {acc.is_admin ? 'Admin' : 'User'}
                     </span>
                   </td>
                   <td>
@@ -362,20 +344,20 @@ export const SecurityOverview: React.FC<SecurityOverviewProps> = ({
                       fontSize: '13px',
                       color: acc.risk_score >= 80 ? 'var(--destructive)' : acc.risk_score >= 60 ? 'var(--warning)' : 'var(--primary)'
                     }}>
-                      {acc.risk_score} / 100
+                      {acc.risk_score}/100
                     </strong>
                   </td>
                   <td>
                     <span className={`badge ${acc.risk_score >= 80 ? 'critical' : acc.risk_score >= 60 ? 'high' : 'medium'}`}>
-                      {acc.risk_score >= 80 ? 'Crítico' : acc.risk_score >= 60 ? 'Alto' : 'Medio'}
+                      {acc.risk_score >= 80 ? (en ? 'Critical' : 'Crítico') : acc.risk_score >= 60 ? (en ? 'High' : 'Alto') : (en ? 'Medium' : 'Medio')}
                     </span>
                   </td>
                   <td>
                     <button
                       className="btn btn-secondary btn-sm"
-                      onClick={() => onSelectAccount && onSelectAccount(acc)}
+                      onClick={() => (onSelectAccount ? onSelectAccount(acc) : onSelectNav('identities'))}
                     >
-                      Inspeccionar
+                      {en ? 'Inspect' : 'Inspeccionar'}
                     </button>
                   </td>
                 </tr>

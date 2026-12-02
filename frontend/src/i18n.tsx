@@ -142,3 +142,99 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 }
 
 export const useLanguage = () => useContext(LanguageContext)
+
+const ROLE_EN: Record<string, string> = {
+  'Superadministrador': 'Super Administrator',
+  'Administrador de seguridad': 'Security Administrator',
+  'Analista de ciberseguridad': 'Cybersecurity Analyst',
+  'Responsable de remediación': 'Remediation Owner',
+  'Auditor': 'Auditor',
+  'Usuario de consulta': 'Read-Only Viewer',
+}
+
+const RULE_TITLE_EN: Record<string, string> = {
+  'Inactividad prolongada': 'Prolonged inactivity',
+  'Privilegio administrativo sin justificación': 'Unjustified administrative privilege',
+  'Cuenta administrativa duplicada': 'Duplicate administrative account',
+  'Contraseña de servicio no expira': 'Service password never expires',
+  'Privilegios inconsistentes': 'Inconsistent privileges',
+  'Riesgo alto sin revisión': 'High risk without review',
+}
+
+const POLICY_EN: Record<string, { name: string; desc: string }> = {
+  'POL-INACTIVITY-DAYS': {
+    name: 'Account inactivity threshold',
+    desc: 'Days without logon before classifying an account as inactive or orphan',
+  },
+  'POL-ADMIN-JUSTIFICATION': {
+    name: 'Mandatory admin justification',
+    desc: 'Require formal description or title for accounts with administrative privileges',
+  },
+  'POL-SERVICE-PWD-NEVER-EXPIRES': {
+    name: 'Prohibit non-expiring service passwords',
+    desc: 'Alert on SPN or service accounts with pwdNeverExpires enabled',
+  },
+  'POL-RISK-HIGH-THRESHOLD': {
+    name: 'High risk threshold',
+    desc: 'Minimum deterministic score to classify an identity as high risk',
+  },
+  'POL-RISK-CRITICAL-THRESHOLD': {
+    name: 'Critical risk threshold',
+    desc: 'Minimum deterministic score to classify an identity as critical risk',
+  },
+}
+
+const UNIT_EN: Record<string, string> = {
+  'días': 'days',
+  'booleano': 'boolean',
+  'puntos': 'points',
+}
+
+export function localizeRole(role: string, lang: Lang): string {
+  if (lang !== 'en') return role
+  return ROLE_EN[role] ?? role
+}
+
+export function localizeFindingTitle(title: string, lang: Lang): string {
+  if (lang !== 'en') return title
+  return RULE_TITLE_EN[title] ?? title
+}
+
+export function localizeTicketTitle(title: string, lang: Lang): string {
+  if (lang !== 'en') return title
+  let out = title
+    .replace(/^Remediación:/i, 'Remediation:')
+    .replace(/\(Hallazgo #(\d+)\)/gi, '(Finding #$1)')
+  for (const [esText, enText] of Object.entries(RULE_TITLE_EN)) {
+    out = out.replace(new RegExp(esText, 'gi'), enText)
+  }
+  return out
+}
+
+export function localizeTicketStatus(status: string, lang: Lang): string {
+  if (lang !== 'en') return status
+  const map: Record<string, string> = {
+    'Abierto': 'Open',
+    'En progreso': 'In Progress',
+    'En Progreso': 'In Progress',
+    'Resuelto': 'Resolved',
+    'Cerrado': 'Closed',
+  }
+  return map[status] ?? status
+}
+
+export function localizePolicy(
+  code: string,
+  name: string,
+  description: string,
+  unit: string,
+  lang: Lang
+): { name: string; description: string; unit: string } {
+  if (lang !== 'en') return { name, description, unit }
+  const p = POLICY_EN[code]
+  return {
+    name: p?.name ?? name,
+    description: p?.desc ?? description,
+    unit: UNIT_EN[unit] ?? unit,
+  }
+}
