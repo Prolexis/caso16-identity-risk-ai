@@ -16,42 +16,68 @@ import {
 
 export const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL ??
-  (typeof window !== 'undefined' && window.location.port === '5174'
+  (typeof window !== 'undefined' && ['5173', '5174'].includes(window.location.port)
     ? '/api/v1'
-    : 'http://localhost:8000/api/v1')
+    : 'http://127.0.0.1:8002/api/v1')
 ).replace(/\/$/, '')
 
-const getAuthToken = (): string | null => {
-  return localStorage.getItem('caso16_auth_token')
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+export const getCsrfToken = (): string | null => {
+  if (typeof document === 'undefined') return null
+  const match = document.cookie
+    .split('; ')
+    .find((row) => row.startsWith('caso16_csrf='))
+  return match ? decodeURIComponent(match.split('=').slice(1).join('=')) : null
 }
 
-export const setAuthToken = (token: string | null) => {
-  if (token) {
-    localStorage.setItem('caso16_auth_token', token)
-  } else {
-    localStorage.removeItem('caso16_auth_token')
+export const ensureCsrfToken = async (): Promise<string | null> => {
+  const existing = getCsrfToken()
+  if (existing) return existing
+  try {
+    const res = await fetch(`${API_BASE_URL}/auth/csrf`, {
+      method: 'GET',
+      credentials: 'include',
+    })
+    if (!res.ok) return null
+    const data = (await res.json()) as { csrf_token?: string }
+    return data.csrf_token ?? getCsrfToken()
+  } catch {
+    return null
   }
 }
 
 const request = async <T>(path: string, options?: RequestInit, timeoutMs = 12_000): Promise<T> => {
   const controller = new AbortController()
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs)
+  const method = (options?.method ?? 'GET').toUpperCase()
 
-  const token = getAuthToken()
+  let csrfHeader: Record<string, string> = {}
+  if (MUTATING_METHODS.has(method)) {
+    const csrf = await ensureCsrfToken()
+    if (csrf) {
+      csrfHeader = { 'X-CSRF-Token': csrf }
+    }
+  }
+
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...csrfHeader,
     ...((options?.headers as Record<string, string>) ?? {}),
   }
 
   try {
     const response = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
+      credentials: 'include',
       signal: controller.signal,
       headers,
     })
     if (!response.ok) {
+      if (response.status === 401 && path !== '/auth/login' && path !== '/auth/me' && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('caso16:unauthorized'))
+      }
       const errBody = await response.text()
       throw new Error(`HTTP ${response.status}: ${errBody || response.statusText}`)
     }
@@ -205,13 +231,16 @@ export const getAuditLogs = (
 
 export const loginApi = (username: string, password: string) =>
   request<{
-    access_token: string
     token_type: string
+    csrf_token?: string
     user: { username: string; email: string; role: string; full_name: string }
   }>('/auth/login', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
   })
+
+export const getMeApi = () =>
+  request<{ sub: string; email: string; role: string; full_name: string }>('/auth/me')
 
 export const logoutApi = (actor: string, role: string) =>
   request<{ status: string }>('/auth/logout', {

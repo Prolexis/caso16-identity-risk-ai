@@ -15,7 +15,7 @@ from typing import Any
 import pandas as pd
 from sqlalchemy import (
     Boolean, Column, Date, DateTime, Integer, MetaData, String, Table, Text, and_,
-    create_engine, delete, func, insert, select, update
+    create_engine, delete, func, insert, inspect, select, update
 )
 
 import security
@@ -114,6 +114,7 @@ users = Table(
     Column("full_name", String(180), nullable=False),
     Column("role", String(80), nullable=False),
     Column("active", Boolean, nullable=False, default=True),
+    Column("token_version", Integer, nullable=False, default=1),
     Column("created_at", DateTime(timezone=True), nullable=False),
 )
 
@@ -207,6 +208,16 @@ chat_messages = Table(
     Column("action", String(50), nullable=True),
     Column("provider", String(60), nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
+# 13. Rate Limiting Distribuido para Autenticación
+auth_rate_limits = Table(
+    "auth_rate_limits", metadata,
+    Column("bucket_key", String(180), primary_key=True),
+    Column("attempts", Integer, nullable=False, default=0),
+    Column("window_started_at", DateTime(timezone=True), nullable=False),
+    Column("locked_until", DateTime(timezone=True), nullable=True),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
 )
 
 # ==============================================================================
@@ -455,19 +466,24 @@ def init_db() -> None:
 
     # Migración en caliente de columnas nuevas si la base ya existía
     try:
-        with engine.begin() as conn:
-            if engine.dialect.name == "sqlite":
-                cols = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(audit_logs)").fetchall()}
-                if "ip_address" not in cols:
-                    conn.exec_driver_sql("ALTER TABLE audit_logs ADD COLUMN ip_address VARCHAR(60) DEFAULT '127.0.0.1'")
-                if "session_id" not in cols:
-                    conn.exec_driver_sql("ALTER TABLE audit_logs ADD COLUMN session_id VARCHAR(80)")
-                if "module_name" not in cols:
-                    conn.exec_driver_sql("ALTER TABLE audit_logs ADD COLUMN module_name VARCHAR(100)")
-            else:
-                conn.exec_driver_sql("ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS ip_address VARCHAR(60) DEFAULT '127.0.0.1'")
-                conn.exec_driver_sql("ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS session_id VARCHAR(80)")
-                conn.exec_driver_sql("ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS module_name VARCHAR(100)")
+        cols = {c["name"] for c in inspect(engine).get_columns("audit_logs")}
+        missing = [c for c in ("ip_address", "session_id", "module_name") if c not in cols]
+        if missing:
+            with engine.begin() as conn:
+                if engine.dialect.name == "sqlite":
+                    if "ip_address" in missing:
+                        conn.exec_driver_sql("ALTER TABLE audit_logs ADD COLUMN ip_address VARCHAR(60) DEFAULT '127.0.0.1'")
+                    if "session_id" in missing:
+                        conn.exec_driver_sql("ALTER TABLE audit_logs ADD COLUMN session_id VARCHAR(80)")
+                    if "module_name" in missing:
+                        conn.exec_driver_sql("ALTER TABLE audit_logs ADD COLUMN module_name VARCHAR(100)")
+                else:
+                    if "ip_address" in missing:
+                        conn.exec_driver_sql("ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS ip_address VARCHAR(60) DEFAULT '127.0.0.1'")
+                    if "session_id" in missing:
+                        conn.exec_driver_sql("ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS session_id VARCHAR(80)")
+                    if "module_name" in missing:
+                        conn.exec_driver_sql("ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS module_name VARCHAR(100)")
     except Exception:
         pass
 
@@ -775,10 +791,11 @@ def update_account_metadata(account_id: int, changes: dict, actor: str, role: st
 
 def authenticate_user(username_or_email: str, plain_password: str) -> dict[str, Any] | None:
     """Verifica credenciales de usuario y retorna perfil o None."""
+    ident = username_or_email.strip().lower()
     with engine.connect() as conn:
         query = select(users).where(
             and_(
-                (users.c.username == username_or_email) | (users.c.email == username_or_email),
+                (func.lower(users.c.username) == ident) | (func.lower(users.c.email) == ident),
                 users.c.active == True
             )
         )
@@ -788,6 +805,75 @@ def authenticate_user(username_or_email: str, plain_password: str) -> dict[str, 
         if security.verify_password(plain_password, row["hashed_password"]):
             return dict(row)
     return None
+
+
+def bump_user_token_version(username_or_email: str) -> int | None:
+    """Incrementa token_version para revocar todos los JWT activos del usuario."""
+    ident = username_or_email.strip().lower()
+    with engine.begin() as conn:
+        row = conn.execute(
+            select(users.c.id, users.c.token_version).where(
+                (func.lower(users.c.username) == ident) | (func.lower(users.c.email) == ident)
+            )
+        ).first()
+        if not row:
+            return None
+        new_ver = int(row[1] or 1) + 1
+        conn.execute(update(users).where(users.c.id == row[0]).values(token_version=new_ver))
+        return new_ver
+
+
+def _ensure_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def check_rate_limit(bucket_key: str, max_attempts: int, window_seconds: int) -> int:
+    """Devuelve segundos restantes de bloqueo (0 si está permitido)."""
+    now = datetime.now(UTC)
+    with engine.connect() as conn:
+        row = conn.execute(select(auth_rate_limits).where(auth_rate_limits.c.bucket_key == bucket_key)).mappings().first()
+    if not row:
+        return 0
+    locked_until = _ensure_utc(row["locked_until"])
+    if locked_until and locked_until > now:
+        return max(1, int((locked_until - now).total_seconds()))
+    window_start = _ensure_utc(row["window_started_at"])
+    if window_start and (now - window_start).total_seconds() <= window_seconds and int(row["attempts"]) >= max_attempts:
+        return max(1, int(window_seconds - (now - window_start).total_seconds()))
+    return 0
+
+
+def record_failed_login(bucket_key: str, max_attempts: int, window_seconds: int, lockout_seconds: int) -> int:
+    """Registra intento fallido en almacenamiento compartido y devuelve Retry-After (0 si no bloqueado)."""
+    now = datetime.now(UTC)
+    with engine.begin() as conn:
+        row = conn.execute(select(auth_rate_limits).where(auth_rate_limits.c.bucket_key == bucket_key)).mappings().first()
+        if not row:
+            locked = (now + timedelta(seconds=lockout_seconds)) if max_attempts <= 1 else None
+            conn.execute(insert(auth_rate_limits).values(
+                bucket_key=bucket_key, attempts=1, window_started_at=now, locked_until=locked, updated_at=now
+            ))
+            return lockout_seconds if locked else 0
+
+        window_start = _ensure_utc(row["window_started_at"])
+        expired = not window_start or (now - window_start).total_seconds() > window_seconds
+        attempts = 1 if expired else int(row["attempts"]) + 1
+        new_window = now if expired else window_start
+        locked = (now + timedelta(seconds=lockout_seconds)) if attempts >= max_attempts else None
+        conn.execute(
+            update(auth_rate_limits)
+            .where(auth_rate_limits.c.bucket_key == bucket_key)
+            .values(attempts=attempts, window_started_at=new_window, locked_until=locked, updated_at=now)
+        )
+        return lockout_seconds if locked else 0
+
+
+def clear_rate_limit(bucket_key: str) -> None:
+    """Limpia el contador de intentos fallidos tras un login exitoso."""
+    with engine.begin() as conn:
+        conn.execute(delete(auth_rate_limits).where(auth_rate_limits.c.bucket_key == bucket_key))
 
 
 def create_user(username: str, email: str, plain_password: str, full_name: str, role_name: str, actor: str, actor_role: str) -> dict[str, Any]:

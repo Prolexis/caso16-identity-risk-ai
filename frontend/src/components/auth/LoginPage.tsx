@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { DEMO_USERS, HealthResponse, ThemeMode, UserProfile } from '../../types'
 import { useLanguage } from '../../i18n'
-import { loginApi, setAuthToken } from '../../services/api'
+import { loginApi } from '../../services/api'
 
 interface LoginPageProps {
   onLogin: (user: UserProfile) => void
@@ -34,8 +34,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 }) => {
   const { lang, toggleLang, t } = useLanguage()
   const [selectedKey, setSelectedKey] = useState<string>('admin')
-  const [email, setEmail] = useState<string>(DEMO_USERS.admin.email)
-  const [password, setPassword] = useState<string>('demo')
+  const [email, setEmail] = useState<string>('admin@demo.local')
+  const [password, setPassword] = useState<string>('')
   const [showPassword, setShowPassword] = useState<boolean>(false)
   const [loading, setLoading] = useState<boolean>(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -54,7 +54,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     const apiEmail = isPreset ? (PRESET_BACKEND_EMAIL[fallbackKey] || loginEmail) : loginEmail
     try {
       const res = await loginApi(apiEmail, loginPass)
-      setAuthToken(res.access_token)
       const initials = (res.user.full_name || preset.fullName)
         .split(' ')
         .map((w) => w[0])
@@ -70,19 +69,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       })
     } catch (err) {
       const msg = err instanceof Error ? err.message : ''
-      if (msg.includes('401') && !isPreset) {
+      if (msg.includes('429')) {
+        setErrorMsg(lang === 'en' ? 'Too many login attempts. Please wait before trying again.' : 'Demasiados intentos de inicio de sesión. Espera antes de reintentar.')
+        setLoading(false)
+        return
+      }
+      if (msg.includes('401')) {
         setErrorMsg(lang === 'en' ? 'Invalid credentials or inactive account.' : 'Credenciales incorrectas o cuenta inactiva.')
         setLoading(false)
         return
       }
-      // Fallback si el backend está temporalmente offline en modo demo
-      onLogin({
-        username: loginEmail,
-        email: loginEmail,
-        fullName: preset.fullName,
-        role: preset.role,
-        avatarInitials: preset.avatarInitials,
-      })
+      setErrorMsg(lang === 'en' ? 'Unable to reach authentication server.' : 'No se pudo conectar con el servidor de autenticación.')
     } finally {
       setLoading(false)
     }
@@ -90,19 +87,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   const handleSelectPreset = (key: string) => {
     setSelectedKey(key)
+    setErrorMsg(null)
     const preset = DEMO_USERS[key]
     if (preset) {
-      setEmail(preset.email)
-      setPassword('demo')
+      setEmail(PRESET_BACKEND_EMAIL[key] || preset.email)
+      setPassword('')
     }
   }
 
   const handleDirectAccess = (key: string) => {
     handleSelectPreset(key)
-    const preset = DEMO_USERS[key]
-    if (preset) {
-      void performRealLogin(preset.email, 'demo', key, true)
-    }
   }
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -194,7 +188,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               <div className="login-image-overlay">
                 <div className="login-image-tag">
                   <span className="pulse-dot" />
-                  <span>ITDR Active Directory · Topología Multi-Dominio</span>
+                  <span>{lang === 'en' ? 'ITDR Active Directory · Multi-Domain Topology' : 'ITDR Active Directory · Topología Multi-Dominio'}</span>
                 </div>
               </div>
             </div>
@@ -203,11 +197,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             <div className="login-metrics-grid">
               <div className="cyber-metric-chip">
                 <Database size={14} style={{ color: 'var(--primary)' }} />
-                <span><strong>113</strong> Cuentas AD</span>
+                <span><strong>{health?.accounts_loaded ?? 113}</strong> {lang === 'en' ? 'AD Accounts' : 'Cuentas AD'}</span>
               </div>
               <div className="cyber-metric-chip">
                 <AlertTriangle size={14} style={{ color: 'var(--warning)' }} />
-                <span><strong>269</strong> Hallazgos (R01–R06)</span>
+                <span><strong>{Number(health?.findings_active ?? 273)}</strong> {lang === 'en' ? 'Findings (R01–R06)' : 'Hallazgos (R01–R06)'}</span>
               </div>
               <div className="cyber-metric-chip">
                 <Cpu size={14} style={{ color: 'var(--secondary)' }} />
@@ -223,15 +217,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             <div className="login-capabilities-compact">
               <div className="login-cap-compact-item">
                 <span className="cap-bullet-icon"><Database size={13} style={{ color: 'var(--primary)' }} /></span>
-                <span><strong>SharpHound AD:</strong> 4 dominios integrados (PHANTOM, WRAITH, GHOST, ESC1).</span>
+                <span><strong>SharpHound AD:</strong> {lang === 'en' ? '4 integrated domains (PHANTOM, WRAITH, GHOST, ESC1).' : '4 dominios integrados (PHANTOM, WRAITH, GHOST, ESC1).'}</span>
               </div>
               <div className="login-cap-compact-item">
                 <span className="cap-bullet-icon"><Cpu size={13} style={{ color: 'var(--secondary)' }} /></span>
-                <span><strong>Laboratorio IA:</strong> Partición 70/15/15 sin fuga y optimización bayesiana TPE.</span>
+                <span><strong>{lang === 'en' ? 'AI Lab:' : 'Laboratorio IA:'}</strong> {lang === 'en' ? 'Leakage-free 70/15/15 split & Bayesian TPE optimization.' : 'Partición 70/15/15 sin fuga y optimización bayesiana TPE.'}</span>
               </div>
               <div className="login-cap-compact-item">
                 <span className="cap-bullet-icon"><FileCheck size={13} style={{ color: 'var(--success)' }} /></span>
-                <span><strong>Control ISO:</strong> Evaluación continua de derechos de acceso privilegiado.</span>
+                <span><strong>{lang === 'en' ? 'ISO Control:' : 'Control ISO:'}</strong> {lang === 'en' ? 'Continuous privileged access rights evaluation.' : 'Evaluación continua de derechos de acceso privilegiado.'}</span>
               </div>
             </div>
           </div>
@@ -244,8 +238,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   {t('login.title')}
                 </h2>
                 <p style={{ fontSize: '12px', color: 'var(--muted-foreground)', marginTop: '4px', marginBottom: 0 }}>
-                  {lang === 'en' ? 'Click a role to ' : 'Haga clic en un rol para '}
-                  <strong>{lang === 'en' ? 'autofill and sign in in 1 click' : 'autocompletar e ingresar con 1 clic'}</strong>:
+                  {lang === 'en' ? 'Select a role to ' : 'Seleccione un rol para '}
+                  <strong>{lang === 'en' ? 'autofill institutional email' : 'autocompletar correo institucional'}</strong>:
                 </p>
               </div>
 
@@ -278,7 +272,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
               {/* SEPARADOR */}
               <div className="login-divider">
-                <span>O ingrese credenciales manualmente</span>
+                <span>{lang === 'en' ? 'Or enter credentials manually' : 'O ingrese credenciales manualmente'}</span>
               </div>
 
               {/* FORMULARIO */}
@@ -305,7 +299,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 </div>
 
                 <div>
-                  <label className="login-label">Contraseña</label>
+                  <label className="login-label">{lang === 'en' ? 'Password' : 'Contraseña'}</label>
                   <div className="search-input-wrap" style={{ position: 'relative' }}>
                     <Lock size={15} />
                     <input
@@ -334,14 +328,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   disabled={loading}
                   style={{ padding: '11px 16px', fontSize: '13.5px', marginTop: '3px', width: '100%', fontWeight: 600 }}
                 >
-                  {loading ? 'Accediendo al Command Center...' : 'Entrar al Command Center'}
+                  {loading
+                    ? (lang === 'en' ? 'Signing in to Command Center...' : 'Accediendo al Command Center...')
+                    : (lang === 'en' ? 'Enter Command Center' : 'Entrar al Command Center')}
                   {!loading && <ArrowRight size={15} />}
                 </button>
               </form>
 
               <div className="login-security-notice">
                 <Shield size={13} style={{ color: 'var(--primary)' }} />
-                <span>Autenticación RBAC estricta · Sesión protegida y registrada en auditoría</span>
+                <span>{lang === 'en' ? 'Strict RBAC authentication · Protected & audited session' : 'Autenticación RBAC estricta · Sesión protegida y registrada en auditoría'}</span>
               </div>
             </div>
           </div>
@@ -350,11 +346,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
       {/* 3. FOOTER GLOBAL ALINEADO */}
       <footer className="login-global-footer">
-        <span>© 2026 CASO16 Security AI · Entorno de demostración académica y evaluación SOC</span>
+        <span>{lang === 'en' ? '© 2026 CASO16 Security AI · Academic & SOC Evaluation Environment' : '© 2026 CASO16 Security AI · Entorno de demostración académica y evaluación SOC'}</span>
         <span className="footer-dot">·</span>
         <span>Active Directory ITDR</span>
         <span className="footer-dot">·</span>
-        <span>Modelos M1/M2/M3</span>
+        <span>{lang === 'en' ? 'Models M1/M2/M3' : 'Modelos M1/M2/M3'}</span>
       </footer>
     </div>
   )

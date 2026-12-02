@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react'
 import { MessageSquare, Mic, MicOff, Send, Volume2, VolumeX, X, Bot, User, Sparkles, CheckCircle2, Square } from 'lucide-react'
 import { Lang, useLanguage } from '../../i18n'
 import { ThemeMode, UserProfile } from '../../types'
-import { API_BASE_URL, getChatHistory } from '../../services/api'
+import { API_BASE_URL, ensureCsrfToken, getChatHistory } from '../../services/api'
 
 interface ChatMessage {
   id: string
@@ -161,12 +161,13 @@ export const SocChatbot: React.FC<SocChatbotProps> = ({
     setInterimTranscript('')
     setLoading(true)
     try {
-      const token = localStorage.getItem('caso16_auth_token')
+      const csrf = await ensureCsrfToken()
       const res = await fetch(`${API_BASE_URL}/chat`, {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
         },
         body: JSON.stringify({
           message: clean,

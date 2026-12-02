@@ -1641,6 +1641,32 @@ textarea:focus-visible,
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
   }
+  .login-brand-sub {
+    display: none;
+  }
+  .login-main-stage {
+    padding: 16px 12px;
+  }
+  .login-stage-container {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .login-hero-panel,
+  .login-form-panel {
+    min-width: 0;
+    width: 100%;
+  }
+  .login-form-card {
+    max-width: 100%;
+    padding: 16px 14px;
+    box-sizing: border-box;
+  }
+  .login-presets-container {
+    grid-template-columns: 1fr;
+  }
+  .login-preset-card {
+    min-width: 0;
+  }
 }
 
 

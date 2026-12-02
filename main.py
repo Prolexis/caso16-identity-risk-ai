@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 import data_layer as dl
 from sqlalchemy import select
@@ -49,16 +49,60 @@ app = FastAPI(
     description="API empresarial de ciberseguridad para detección determinista de cuentas huérfanas, privilegios excesivos y gobierno de identidades Active Directory."
 )
 
-_raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:8501,*")
-_allowed_origins = [o.strip() for o in _raw_origins.split(",") if o.strip()]
+_default_origins = (
+    "http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,"
+    "http://127.0.0.1:5174,http://localhost:8501"
+)
+_raw_origins = os.getenv("ALLOWED_ORIGINS", _default_origins)
+_allowed_origins = [o.strip() for o in _raw_origins.split(",") if o.strip() and o.strip() != "*"]
+if not _allowed_origins:
+    _allowed_origins = [o.strip() for o in _default_origins.split(",")]
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins,
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-CSRF-Token"],
 )
+
+
+def _extract_client_ip(request: Request) -> str:
+    if os.getenv("TRUST_PROXY_HEADERS", "false").strip().lower() == "true":
+        xff = request.headers.get("X-Forwarded-For", "").strip()
+        if xff:
+            return xff.split(",")[0].strip()[:60]
+    return request.client.host if request.client else "127.0.0.1"
+
+
+@app.middleware("http")
+async def security_and_csrf_middleware(request: Request, call_next):
+    method = request.method.upper()
+    path = request.url.path
+    origin = request.headers.get("Origin")
+
+    if origin and origin not in _allowed_origins:
+        return JSONResponse(status_code=403, content={"detail": "Origen no autorizado"})
+
+    if method in {"POST", "PUT", "PATCH", "DELETE"} and path.startswith("/api/"):
+        auth_header = request.headers.get("Authorization", "")
+        has_bearer = auth_header.startswith("Bearer ")
+        has_session_cookie = bool(request.cookies.get(security.SESSION_COOKIE_NAME))
+        is_login = path == "/api/v1/auth/login"
+        if not is_login and has_session_cookie and not has_bearer:
+            cookie_csrf = request.cookies.get(security.CSRF_COOKIE_NAME)
+            header_csrf = request.headers.get(security.CSRF_HEADER_NAME)
+            if not security.verify_csrf_token(cookie_csrf, header_csrf):
+                return JSONResponse(status_code=403, content={"detail": "Token CSRF ausente o inválido"})
+
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
+    if path.startswith("/api/v1/auth/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 # ==============================================================================
@@ -133,12 +177,30 @@ class ExceptionCreateRequest(BaseModel):
 # SEGURIDAD Y CONTROL DE SESIÓN
 # ==============================================================================
 
-def get_current_user_optional(authorization: str | None = Header(default=None)) -> dict[str, Any] | None:
-    if not authorization or not authorization.startswith("Bearer "):
+def _extract_jwt_token(request: Request, authorization: str | None) -> str | None:
+    if authorization and authorization.startswith("Bearer "):
+        return authorization.split("Bearer ", 1)[1].strip()
+    cookie_token = request.cookies.get(security.SESSION_COOKIE_NAME)
+    return cookie_token.strip() if cookie_token else None
+
+
+def get_current_user_optional(request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any] | None:
+    token = _extract_jwt_token(request, authorization)
+    if not token:
         return None
-    token = authorization.split("Bearer ")[1].strip()
     try:
         payload = security.decode_access_token(token)
+        sub = payload.get("sub")
+        ver = payload.get("ver")
+        if not sub or ver is None:
+            return None
+        with dl.engine.connect() as conn:
+            user = conn.execute(
+                select(dl.users.c.active, dl.users.c.token_version)
+                .where(dl.users.c.username == sub, dl.users.c.active == True)
+            ).first()
+        if not user or int(user[1] or 1) != int(ver):
+            return None
         return payload
     except Exception:
         return None
@@ -178,24 +240,95 @@ async def validation_error(request: Request, exc: ValueError):
 # ENDPOINTS DE AUTENTICACIÓN Y USUARIOS (M01, M02)
 # ==============================================================================
 
+@app.get("/api/v1/auth/csrf")
+def issue_csrf_token(response: Response) -> dict[str, str]:
+    csrf_tok = security.create_csrf_token()
+    response.set_cookie(
+        key=security.CSRF_COOKIE_NAME,
+        value=csrf_tok,
+        httponly=False,
+        secure=security.cookie_secure_flag(),
+        samesite=security.cookie_samesite_policy(),
+        path="/",
+        max_age=security.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
+    return {"csrf_token": csrf_tok}
+
+
 @app.post("/api/v1/auth/login")
-def login(payload: LoginRequest, request: Request) -> dict[str, Any]:
-    ip_addr = request.client.host if request.client else "127.0.0.1"
+def login(payload: LoginRequest, request: Request, response: Response) -> dict[str, Any]:
+    ip_addr = _extract_client_ip(request)
+    user_key = f"user:{payload.username.strip().lower()[:120]}"
+    ip_key = f"ip:{ip_addr[:60]}"
+    user_max = int(os.getenv("AUTH_RATE_LIMIT_USER_MAX", "5"))
+    ip_max = int(os.getenv("AUTH_RATE_LIMIT_IP_MAX", "15"))
+    window_sec = int(os.getenv("AUTH_RATE_LIMIT_WINDOW_SECONDS", "300"))
+    lockout_sec = int(os.getenv("AUTH_LOCKOUT_SECONDS", "300"))
+
+    retry_after = max(
+        dl.check_rate_limit(user_key, user_max, window_sec),
+        dl.check_rate_limit(ip_key, ip_max, window_sec),
+    )
+    if retry_after > 0:
+        with dl.engine.begin() as conn:
+            dl.audit_event(
+                conn, payload.username, "unknown", "login_rate_limited",
+                f"user:{payload.username}", "blocked",
+                "Límite de intentos de inicio de sesión excedido", ip_address=ip_addr, module_name="Auth",
+            )
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Demasiados intentos de inicio de sesión. Intente nuevamente más tarde."},
+            headers={"Retry-After": str(retry_after)},
+        )
+
     user = authenticate_user(payload.username, payload.password)
     if not user:
+        r_user = dl.record_failed_login(user_key, user_max, window_sec, lockout_sec)
+        r_ip = dl.record_failed_login(ip_key, ip_max, window_sec, lockout_sec)
         with dl.engine.begin() as conn:
             dl.audit_event(
                 conn, payload.username, "unknown", "login_failed",
                 f"user:{payload.username}", "failed",
                 "Intento de inicio de sesión rechazado", ip_address=ip_addr, module_name="Auth",
             )
+        blocked_sec = max(r_user, r_ip)
+        if blocked_sec > 0:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Demasiados intentos de inicio de sesión. Intente nuevamente más tarde."},
+                headers={"Retry-After": str(blocked_sec)},
+            )
         raise HTTPException(status_code=401, detail="Credenciales incorrectas o usuario inactivo")
+
+    dl.clear_rate_limit(user_key)
     token = security.create_access_token({
         "sub": user["username"],
         "email": user["email"],
         "role": user["role"],
         "full_name": user["full_name"],
+        "ver": int(user.get("token_version") or 1),
     })
+    csrf_tok = security.create_csrf_token()
+    max_age = security.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+    response.set_cookie(
+        key=security.SESSION_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        secure=security.cookie_secure_flag(),
+        samesite=security.cookie_samesite_policy(),
+        path="/api",
+        max_age=max_age,
+    )
+    response.set_cookie(
+        key=security.CSRF_COOKIE_NAME,
+        value=csrf_tok,
+        httponly=False,
+        secure=security.cookie_secure_flag(),
+        samesite=security.cookie_samesite_policy(),
+        path="/",
+        max_age=max_age,
+    )
     with dl.engine.begin() as conn:
         dl.audit_event(
             conn, user["email"], user["role"], "login_success",
@@ -205,6 +338,7 @@ def login(payload: LoginRequest, request: Request) -> dict[str, Any]:
     return {
         "access_token": token,
         "token_type": "bearer",
+        "csrf_token": csrf_tok,
         "user": {
             "username": user["username"],
             "email": user["email"],
@@ -220,14 +354,18 @@ class LogoutAuditRequest(BaseModel):
 
 
 @app.post("/api/v1/auth/logout")
-def logout(payload: LogoutAuditRequest, request: Request, current=Depends(get_current_user_optional)) -> dict[str, str]:
-    ip_addr = request.client.host if request.client else "127.0.0.1"
+def logout(payload: LogoutAuditRequest, request: Request, response: Response, current=Depends(get_current_user_optional)) -> dict[str, str]:
+    ip_addr = _extract_client_ip(request)
     actor = current.get("email", payload.actor) if current else payload.actor
     role = current.get("role", payload.role) if current else payload.role
+    if current and current.get("sub"):
+        dl.bump_user_token_version(str(current["sub"]))
+    response.delete_cookie(key=security.SESSION_COOKIE_NAME, path="/api")
+    response.delete_cookie(key=security.CSRF_COOKIE_NAME, path="/")
     with dl.engine.begin() as conn:
         dl.audit_event(
             conn, actor, role, "logout", f"user:{actor}", "success",
-            "Cierre de sesión de usuario", ip_address=ip_addr, module_name="Auth",
+            "Cierre de sesión de usuario y revocación de sesión JWT", ip_address=ip_addr, module_name="Auth",
         )
     return {"status": "logged_out"}
 

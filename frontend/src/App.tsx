@@ -25,6 +25,7 @@ import {
   getDirectories,
   getFindings,
   getHealth,
+  getMeApi,
   getPolicies,
   getRoles,
   getTickets,
@@ -33,7 +34,6 @@ import {
   getGeneralReportDownloadUrl,
   logNavigationApi,
   logoutApi,
-  setAuthToken,
 } from './services/api'
 import { useLanguage } from './i18n'
 import { Sidebar } from './components/layout/Sidebar'
@@ -193,9 +193,9 @@ export function App() {
 
   const handleLogout = () => {
     void logoutApi(user.email, user.role).catch(() => {})
-    setAuthToken(null)
     setIsAuthenticated(false)
     localStorage.removeItem('caso16_authenticated')
+    localStorage.removeItem('caso16_auth_token')
     showToast('Sesión cerrada. Regresando a la pantalla de inicio de sesión.')
   }
 
@@ -257,7 +257,19 @@ export function App() {
   }, [])
 
   useEffect(() => {
+    localStorage.removeItem('caso16_auth_token')
+    const onUnauthorized = () => {
+      setIsAuthenticated(false)
+      localStorage.removeItem('caso16_authenticated')
+    }
+    window.addEventListener('caso16:unauthorized', onUnauthorized)
+    if (localStorage.getItem('caso16_authenticated') === 'true') {
+      void getMeApi().catch(() => {
+        onUnauthorized()
+      })
+    }
     void loadAllData()
+    return () => window.removeEventListener('caso16:unauthorized', onUnauthorized)
   }, [loadAllData])
 
   const handleExportGeneral = (format: 'pdf' | 'docx' | 'xlsx') => {

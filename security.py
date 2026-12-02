@@ -14,8 +14,49 @@ import config  # Validate environment before reading secrets.
 
 SECRET_KEY = os.getenv("CASO16_SECRET_KEY", "caso16-enterprise-jwt-super-secret-key-2026-sha256")
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "480"))  # 8 horas
+ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60"))  # 1 hora
+SESSION_COOKIE_NAME = "caso16_session"
+CSRF_COOKIE_NAME = "caso16_csrf"
+CSRF_HEADER_NAME = "X-CSRF-Token"
 UTC = timezone.utc
+
+
+def is_production_env() -> bool:
+    return os.getenv("ENV", "development").strip().lower() == "production"
+
+
+def cookie_secure_flag() -> bool:
+    raw = os.getenv("COOKIE_SECURE", "").strip().lower()
+    if raw in {"true", "1", "yes"}:
+        return True
+    if raw in {"false", "0", "no"}:
+        return False
+    return is_production_env()
+
+
+def cookie_samesite_policy() -> str:
+    val = os.getenv("COOKIE_SAMESITE", "lax").strip().lower()
+    return val if val in {"lax", "strict", "none"} else "lax"
+
+
+def create_csrf_token() -> str:
+    """Genera un token CSRF firmado con HMAC-SHA256 para patrón Double-Submit."""
+    nonce = secrets.token_urlsafe(24)
+    sig = hmac.new(SECRET_KEY.encode("utf-8"), nonce.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{nonce}.{sig}"
+
+
+def verify_csrf_token(cookie_token: str | None, header_token: str | None) -> bool:
+    """Valida igualdad constante entre cookie/cabecera y firma HMAC."""
+    if not cookie_token or not header_token:
+        return False
+    if not hmac.compare_digest(cookie_token, header_token):
+        return False
+    parts = cookie_token.split(".", 1)
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        return False
+    expected = hmac.new(SECRET_KEY.encode("utf-8"), parts[0].encode("utf-8"), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(parts[1], expected)
 
 
 def hash_password(plain_password: str) -> str:
