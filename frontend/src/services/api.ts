@@ -15,10 +15,7 @@ import {
 } from '../types'
 
 export const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL ??
-  (typeof window !== 'undefined' && ['5173', '5174'].includes(window.location.port)
-    ? '/api/v1'
-    : 'http://127.0.0.1:8002/api/v1')
+  import.meta.env.VITE_API_BASE_URL ?? '/api/v1'
 ).replace(/\/$/, '')
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
