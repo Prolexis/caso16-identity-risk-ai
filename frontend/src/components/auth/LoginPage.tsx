@@ -42,9 +42,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   const PRESET_BACKEND_EMAIL: Record<string, string> = {
     admin: 'admin@demo.local',
-    soc_analyst: 'analyst@demo.local',
+    security: 'security@demo.local',
+    analyst: 'analyst@demo.local',
+    remediator: 'remediator@demo.local',
     auditor: 'auditor@demo.local',
-    security_engineer: 'security@demo.local',
+    consultant: 'consultant@demo.local',
   }
 
   const performRealLogin = async (loginEmail: string, loginPass: string, fallbackKey: string, isPreset = false) => {
@@ -275,9 +277,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     >
                       <div className="preset-card-top">
                         <span className="preset-role-badge">
-                          {u.role === 'Superadministrador' ? '🛡️ Admin' : u.role === 'Analista de ciberseguridad' ? '🔍 SOC L2' : u.role === 'Auditor' ? '📋 Auditor' : '⚙️ MLOps'}
+                          {u.role === 'Superadministrador'
+                            ? '🛡️ Admin'
+                            : u.role === 'Administrador de seguridad'
+                            ? '⚙️ Security'
+                            : u.role === 'Analista de ciberseguridad'
+                            ? '🔍 SOC L2'
+                            : u.role === 'Responsable de remediación'
+                            ? '🔧 Remediator'
+                            : u.role === 'Auditor'
+                            ? '📋 Auditor'
+                            : '👁️ Consulta'}
                         </span>
-                        <span className="preset-enter-link">Entrar →</span>
+                        <span className="preset-enter-link">{lang === 'en' ? 'Select →' : 'Elegir →'}</span>
                       </div>
                       <div className="preset-card-bottom">
                         <strong className="preset-user-name">{u.fullName}</strong>
@@ -301,15 +313,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               )}
               <form onSubmit={handleSubmit} className="login-form-fields">
                 <div>
-                  <label className="login-label">{t('login.email')}</label>
+                  <label className="login-label">{lang === 'en' ? 'Username or email' : 'Usuario o correo institucional'}</label>
                   <div className="search-input-wrap">
                     <Mail size={15} />
                     <input
-                      type="email"
+                      type="text"
                       className="search-input"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="usuario@caso16.security"
+                      placeholder="admin / admin@demo.local"
                       required
                       style={{ padding: '8px 12px 8px 36px', fontSize: '13px' }}
                     />
