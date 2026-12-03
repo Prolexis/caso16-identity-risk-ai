@@ -1,50 +1,37 @@
 from __future__ import annotations
 
-import io
-import json
-from datetime import datetime, timezone
 from pathlib import Path
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 
-import security
-from analytics_ui import render_descriptive, render_evaluation, render_inference, render_metadata, render_upload
+from analytics_ui import (
+    api_download,
+    api_request,
+    fetch_df,
+    get_api_base_url,
+    login_via_api,
+    logout_via_api,
+    render_descriptive,
+    render_evaluation,
+    render_inference,
+    render_metadata,
+    render_upload,
+)
 from optuna_ui import render_training
 from streamlit_ml_view import render_ml_center
-from reporting import build_report, traceability
-from data_layer import (
-    RULES,
-    account_frame,
-    authenticate_user,
-    api_health,
-    audit_frame,
-    create_exception,
-    create_ticket,
-    create_user,
-    dashboard_metrics,
-    directory_source_frame,
-    exception_frame,
-    explain_finding_langflow,
-    explain_finding_ai,
-    finding_frame,
-    init_db,
-    policy_frame,
-    role_frame,
-    run_detection,
-    run_frame,
-    trigger_n8n_pipeline,
-    system_health_metrics,
-    ticket_frame,
-    update_finding,
-    update_policy,
-    update_ticket,
-    user_frame,
-)
 
 st.set_page_config(page_title="CASO16 | SOC Identity Risk AI", layout="wide")
-init_db()
+
+RULES = {
+    "R01": ("Inactividad prolongada", "Cuenta sin actividad durante 90 días o más"),
+    "R02": ("Privilegio administrativo sin justificación", "Cuenta admin sin justificación verificable"),
+    "R03": ("Cuenta administrativa duplicada", "Posible identidad administrativa redundante"),
+    "R04": ("Contraseña de servicio no expira", "Cuenta de servicio con contraseña eterna"),
+    "R05": ("Privilegios inconsistentes", "Privilegios fuera de la política configurada"),
+    "R06": ("Riesgo alto sin revisión", "Cuenta de riesgo elevado sin revisión reciente"),
+}
 
 ROLES = {
     "admin@demo.local": "Superadministrador",
@@ -161,35 +148,33 @@ def inject_custom_styles() -> None:
 
 def init_session() -> None:
     st.session_state.setdefault("authenticated", False)
-    st.session_state.setdefault("actor", "analyst@demo.local")
-    st.session_state.setdefault("role", ROLES["analyst@demo.local"])
+    st.session_state.setdefault("actor", "")
+    st.session_state.setdefault("role", "")
     st.session_state.setdefault("jwt_token", None)
 
 
 def login_view() -> None:
     st.title("CASO16 · OrphanHunter SOC")
     st.subheader("Centro de Operaciones de Riesgo de Identidades y Privilegios (AD / LDAP)")
-    st.caption("Plataforma determinista de auditoría continua evaluada con el dataset público SharpHound / BloodHound Active Directory.")
+    st.caption(f"Consola conectada vía HTTPS a FastAPI ({get_api_base_url()}).")
     with st.container(border=True):
         st.markdown("#### 🔐 Acceso a la Consola Operacional (IAM / RBAC)")
         actor = st.selectbox("Perfil de usuario (RBAC)", list(ROLES), format_func=lambda x: f"{x} · {ROLES[x]}")
-        password = st.text_input("Contraseña", type="password", value="demo")
+        password = st.text_input("Contraseña", type="password", value="", placeholder="Ingrese su contraseña privada")
         if st.button("Iniciar sesión", type="primary", icon=":material/login:"):
-            user = authenticate_user(actor, password)
-            if not user:
-                st.error("Credenciales incorrectas.")
-            else:
+            if not password:
+                st.warning("Ingrese su contraseña.")
+                return
+            try:
+                auth_data = login_via_api(actor, password)
+                user = auth_data.get("user", {})
                 st.session_state.authenticated = True
-                st.session_state.actor = user["email"]
-                st.session_state.role = user["role"]
-                token = security.create_access_token({
-                    "sub": user["username"],
-                    "email": user["email"],
-                    "role": user["role"]
-                })
-                st.session_state.jwt_token = token
+                st.session_state.actor = user.get("email", actor)
+                st.session_state.role = user.get("role", ROLES.get(actor, ""))
+                st.session_state.jwt_token = auth_data["access_token"]
                 st.rerun()
-    st.info("Credenciales rápidas: selecciona cualquier perfil RBAC con contraseña **demo**.")
+            except RuntimeError as exc:
+                st.error(str(exc))
 
 
 def severity_badge(value: str) -> str:
@@ -200,19 +185,19 @@ def severity_badge(value: str) -> str:
 
 def render_dashboard() -> None:
     st.title("📊 Dashboard operacional")
+    metrics = api_request("GET", "/dashboard")
     st.markdown(
-        """
+        f"""
         <div class="soc-hero">
             <div>
                 <p class="soc-hero-title">📡 Telemetría Activa: Dataset Público SharpHound / BloodHound Active Directory</p>
                 <p class="soc-hero-sub">Dominios auditados: <b>PHANTOM.CORP</b> (53) · <b>WRAITH.CORP</b> (40) · <b>ESC1.LOCAL</b> (14) · <b>GHOST.CORP</b> (6) — Control ISO/IEC 27001 A.8.2</p>
             </div>
-            <span class="soc-pill">113 Identidades · 269 Hallazgos</span>
+            <span class="soc-pill">{metrics.get('accounts', 113)} Identidades · {metrics.get('open_findings', 273)} Hallazgos</span>
         </div>
         """,
         unsafe_allow_html=True,
     )
-    metrics = dashboard_metrics()
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Identidades auditadas", metrics["accounts"])
     c2.metric("Inactivas / Huérfanas (R01)", metrics["inactive"])
@@ -226,7 +211,7 @@ def render_dashboard() -> None:
     c8.metric("Riesgo acumulado", f"{metrics['risk_total']:,} pts")
 
     st.write("")
-    f = finding_frame()
+    f = fetch_df("/findings?limit=500")
     col_left, col_right = st.columns([1, 1])
 
     with col_left:
@@ -275,8 +260,8 @@ def render_dashboard() -> None:
 
 def render_inventory() -> None:
     st.title("📇 Inventario de identidades AD")
-    st.caption("Inventario actual de identidades; cifras calculadas desde la base de datos.")
-    data = account_frame()
+    st.caption("Inventario actual de identidades; cifras consultadas vía API autenticada.")
+    data = fetch_df("/accounts?limit=500")
     if data.empty:
         st.warning("Inventario no disponible. Ejecuta un escaneo desde el menú lateral.")
         return
@@ -327,7 +312,7 @@ def render_inventory() -> None:
 def render_findings() -> None:
     st.title("⚠️ Hallazgos y remediación")
     st.caption("Flujo trazable: Detectado → En evaluación → Asignado → En remediación → Pendiente de validación → Resuelto → Cerrado.")
-    data = finding_frame()
+    data = fetch_df("/findings?limit=500")
     if data.empty:
         st.info("No hay hallazgos. Usa **Ejecutar escaneo** en el menú lateral.")
         return
@@ -382,7 +367,7 @@ def render_findings() -> None:
 
         # Asistente Inteligente de Explicabilidad MITRE ATT&CK / IA
         with st.expander("🧠 Explicación determinista y mitigación (MITRE ATT&CK)", expanded=False):
-            ai_data = explain_finding_ai(int(selected_id))
+            ai_data = api_request("POST", f"/ai/explain/{int(selected_id)}")["explanation"]
             st.markdown(f"**Técnica MITRE ATT&CK:** `{ai_data['mitre_technique']}` — *{ai_data['mitre_tactics']}*")
             st.markdown(f"**Vector de Ataque:** {ai_data['attack_vector_analysis']}")
             st.markdown(f"**Impacto Potencial:** {ai_data['potential_impact']}")
@@ -410,24 +395,41 @@ def render_findings() -> None:
                 create_tck = st.form_submit_button("Generar Ticket SLA", icon=":material/confirmation_number:")
 
             if submit:
-                update_finding(int(selected_id), new_status, owner, st.session_state.actor, st.session_state.role, comment)
-                st.success("Hallazgo actualizado y registrado en la bitácora inmutable.")
-                st.rerun()
+                try:
+                    api_request("PATCH", f"/findings/{int(selected_id)}", {
+                        "status": new_status,
+                        "owner": owner or None,
+                        "comment": comment,
+                        "actor": st.session_state.actor,
+                        "role": st.session_state.role,
+                    })
+                    st.success("Hallazgo actualizado y registrado en la bitácora inmutable.")
+                    st.rerun()
+                except RuntimeError as exc:
+                    st.error(str(exc))
             if create_tck:
                 sla = 7 if finding["severity"] == "Crítico" else 15
-                t_id = create_ticket(
-                    int(selected_id), f"Remediación: {finding['title']}", finding["rationale"],
-                    finding["severity"], owner or st.session_state.actor, sla,
-                    st.session_state.actor, st.session_state.role
-                )
-                st.success(f"Ticket {t_id} creado con SLA de {sla} días.")
-                st.rerun()
+                try:
+                    res = api_request("POST", "/tickets", {
+                        "finding_id": int(selected_id),
+                        "title": f"Remediación: {finding['title']}",
+                        "description": finding["rationale"],
+                        "priority": finding["severity"],
+                        "owner": owner or st.session_state.actor,
+                        "sla_days": sla,
+                        "actor": st.session_state.actor,
+                        "role": st.session_state.role,
+                    })
+                    st.success(f"Ticket {res.get('ticket_id', '')} creado con SLA de {sla} días.")
+                    st.rerun()
+                except RuntimeError as exc:
+                    st.error(str(exc))
 
 
 def render_tickets() -> None:
     st.title("🎫 Gestión de tickets y SLA de remediación")
     st.caption("Control de incidentes de acceso y remediación continua con acuerdos de nivel de servicio (SLA).")
-    t_data = ticket_frame()
+    t_data = fetch_df("/tickets")
     if t_data.empty:
         st.info("No hay tickets registrados actualmente.")
         return
@@ -473,9 +475,18 @@ def render_tickets() -> None:
                 n_owner = st.text_input("Responsable asignado", value=t_row["owner"] or "")
                 notes = st.text_area("Notas de resolución / remediación", value=t_row["resolution_notes"] or "")
                 if st.form_submit_button("Actualizar ticket", type="primary"):
-                    update_ticket(sel_ticket, n_status, n_owner, notes, st.session_state.actor, st.session_state.role)
-                    st.success("Ticket actualizado exitosamente.")
-                    st.rerun()
+                    try:
+                        api_request("PATCH", f"/tickets/{sel_ticket}", {
+                            "status": n_status,
+                            "owner": n_owner or None,
+                            "resolution_notes": notes or None,
+                            "actor": st.session_state.actor,
+                            "role": st.session_state.role,
+                        })
+                        st.success("Ticket actualizado exitosamente.")
+                        st.rerun()
+                    except RuntimeError as exc:
+                        st.error(str(exc))
 
 
 def render_policies() -> None:
@@ -486,7 +497,7 @@ def render_policies() -> None:
 
     with tab1:
         st.subheader("Catálogo de políticas operacionales")
-        pols = policy_frame()
+        pols = fetch_df("/policies")
         st.dataframe(pols[["id", "code", "name", "threshold_value", "unit", "is_active", "updated_at"]], hide_index=True, width="stretch")
         if not pols.empty:
             sel_pol = st.selectbox("Selecciona política para configurar", pols["id"].tolist(), format_func=lambda x: pols.loc[pols.id == x, 'name'].iloc[0])
@@ -495,32 +506,51 @@ def render_policies() -> None:
                 val = st.number_input(f"Valor umbral ({p_row['unit']})", value=int(p_row["threshold_value"]), min_value=0, max_value=1000)
                 active = st.checkbox("Política activa", value=bool(p_row["is_active"]))
                 if st.form_submit_button("Guardar cambios en política", type="primary"):
-                    update_policy(sel_pol, int(val), active, st.session_state.actor, st.session_state.role)
-                    st.success("Política actualizada en la base de datos.")
-                    st.rerun()
+                    try:
+                        api_request("PATCH", f"/policies/{int(sel_pol)}", {
+                            "threshold_value": int(val),
+                            "is_active": active,
+                            "actor": st.session_state.actor,
+                            "role": st.session_state.role,
+                        })
+                        st.success("Política actualizada en la base de datos.")
+                        st.rerun()
+                    except RuntimeError as exc:
+                        st.error(str(exc))
 
     with tab2:
         st.subheader("Excepciones autorizadas")
-        excs = exception_frame()
+        excs = fetch_df("/exceptions")
         if excs.empty:
             st.info("No hay excepciones activas.")
         else:
             st.dataframe(excs, hide_index=True, width="stretch")
         with st.expander("➕ Autorizar nueva excepción"):
             with st.form("new_exception_form"):
-                accs = account_frame()
+                accs = fetch_df("/accounts?limit=500")
                 acc_id = st.selectbox("Cuenta de directorio", accs["id"].tolist(), format_func=lambda x: f"#{x} · {accs.loc[accs.id == x, 'username'].iloc[0]}")
                 rule_sel = st.selectbox("Regla excluida", list(RULES.keys()), format_func=lambda r: f"{r} · {RULES[r][0]}")
                 days = st.number_input("Días de vigencia", min_value=1, max_value=365, value=30)
                 just = st.text_area("Justificación técnica / ticket de aprobación", placeholder="Aprobado por CISO según ticket SEC-1002 por requerimiento de servicio legado...")
                 if st.form_submit_button("Aprobar excepción", type="primary"):
-                    create_exception(acc_id, rule_sel, just, st.session_state.actor, int(days), st.session_state.actor, st.session_state.role)
-                    st.success("Excepción registrada.")
-                    st.rerun()
+                    try:
+                        api_request("POST", "/exceptions", {
+                            "account_id": int(acc_id),
+                            "rule_id": rule_sel,
+                            "justification": just,
+                            "approved_by": st.session_state.actor,
+                            "days_valid": int(days),
+                            "actor": st.session_state.actor,
+                            "role": st.session_state.role,
+                        })
+                        st.success("Excepción registrada.")
+                        st.rerun()
+                    except RuntimeError as exc:
+                        st.error(str(exc))
 
     with tab3:
         st.subheader("Conexiones y fuentes de directorio Active Directory")
-        dirs = directory_source_frame()
+        dirs = fetch_df("/directories")
         st.dataframe(dirs, hide_index=True, width="stretch")
 
 
@@ -531,7 +561,7 @@ def render_users_roles() -> None:
     tab1, tab2 = st.tabs(["👥 Usuarios del Sistema", "🛡️ Matriz de Roles y Permisos"])
 
     with tab1:
-        u_data = user_frame().drop(columns=["hashed_password"], errors="ignore")
+        u_data = fetch_df("/users").drop(columns=["hashed_password"], errors="ignore")
         st.dataframe(u_data, hide_index=True, width="stretch")
         with st.expander("➕ Dar de alta nuevo usuario"):
             with st.form("new_user_form"):
@@ -545,21 +575,29 @@ def render_users_roles() -> None:
                         st.error("Todos los campos son obligatorios.")
                     else:
                         try:
-                            create_user(u_name, u_email, u_pass, u_full, u_role, st.session_state.actor, st.session_state.role)
+                            api_request("POST", "/users", {
+                                "username": u_name,
+                                "email": u_email,
+                                "password": u_pass,
+                                "full_name": u_full or u_name,
+                                "role": u_role,
+                                "actor": st.session_state.actor,
+                                "actor_role": st.session_state.role,
+                            })
                             st.success(f"Usuario {u_name} creado exitosamente con contraseña segura.")
                             st.rerun()
                         except Exception as e:
                             st.error(str(e))
 
     with tab2:
-        r_data = role_frame()
+        r_data = fetch_df("/roles")
         st.dataframe(r_data, hide_index=True, width="stretch")
 
 
 def render_audit() -> None:
     st.title("📜 Bitácora de auditoría")
     st.caption("Registros inmutables (append-only) de todas las operaciones del sistema; alineado con ISO/IEC 27001 A.8.16.")
-    data = audit_frame()
+    data = fetch_df("/audit?limit=500")
     if data.empty:
         st.info("Aún no existen eventos.")
         return
@@ -578,9 +616,7 @@ def render_audit() -> None:
 
 def render_reports() -> None:
     st.title("📄 Reportes de auditoría")
-    st.caption("Exportación de la instantánea actual, con hash, usuario, fecha e interpretación. Figuras PNG embebidas a 600 DPI; no se simulan métricas ML.")
-    accounts, findings = account_frame(), finding_frame()
-    st.json(traceability(accounts, st.session_state.actor))
+    st.caption("Exportación de la instantánea actual vía FastAPI con control RBAC y bitácora centralizada.")
     formats = [("xlsx", "Excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
                ("docx", "Word", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
                ("pdf", "PDF", "application/pdf")]
@@ -589,10 +625,7 @@ def render_reports() -> None:
             if st.button(f"Generar {label}", key=f"generate_{fmt}"):
                 try:
                     with st.spinner(f"Generando {label}…"):
-                        payload = build_report(fmt, accounts, findings, st.session_state.actor)
-                        from data_layer import engine, audit_event
-                        with engine.begin() as conn:
-                            audit_event(conn, st.session_state.actor, st.session_state.role, "export_report", f"report:{fmt}", "success", json.dumps(traceability(accounts, st.session_state.actor)))
+                        payload = api_download(f"/reports/export?format={fmt}")
                         st.session_state[f"report_{fmt}"] = payload
                 except Exception as exc:
                     st.error(f"No se pudo generar el reporte: {exc}")
@@ -610,15 +643,20 @@ def render_scan() -> None:
         for rule_id, (name, description) in RULES.items():
             st.markdown(f"- **{rule_id} · {name}:** {description}")
         if st.button("Ejecutar escaneo determinista", type="primary", icon=":material/play_arrow:"):
-            with st.status("Procesando inventario actual de Active Directory y evaluando reglas R01–R06…", expanded=False) as status_box:
-                result = run_detection(st.session_state.actor, st.session_state.role)
-                status_box.update(label="Escaneo completado exitosamente", state="complete")
-            st.success(f"{result['accounts_processed']} cuentas procesadas · {result['findings_created']} hallazgos nuevos · corrida `{result['run_id']}`")
-            st.rerun()
+            try:
+                with st.status("Procesando inventario actual de Active Directory y evaluando reglas R01–R06…", expanded=False) as status_box:
+                    result = api_request("POST", "/scans", {"actor": st.session_state.actor, "role": st.session_state.role})
+                    status_box.update(label="Escaneo completado exitosamente", state="complete")
+                st.success(f"{result['accounts_processed']} cuentas procesadas · {result['findings_created']} hallazgos nuevos · corrida `{result['run_id']}`")
+                st.rerun()
+            except RuntimeError as exc:
+                st.error(str(exc))
     render_upload()
-    st.subheader("Historial de ejecuciones")
-    history = run_frame()
-    st.dataframe(history, hide_index=True, width="stretch")
+    st.subheader("Historial de escaneos en bitácora")
+    aud = fetch_df("/audit?limit=100")
+    if not aud.empty and "action" in aud.columns:
+        aud = aud[aud["action"].isin(["run_detection", "load_public_dataset", "trigger_n8n"])]
+    st.dataframe(aud, hide_index=True, width="stretch")
 
 
 def render_integrations() -> None:
@@ -653,10 +691,13 @@ def render_integrations() -> None:
             )
 
         if run_n8n:
-            with st.status("Ejecutando los 5 nodos del workflow n8n…", expanded=True) as status_box:
-                res = trigger_n8n_pipeline(actor=st.session_state.actor, role=st.session_state.role)
-                status_box.update(label=f"Pipeline {res['pipeline_id']} completado exitosamente", state="complete")
-            st.session_state["last_n8n_run"] = res
+            try:
+                with st.status("Ejecutando los 5 nodos del workflow n8n…", expanded=True) as status_box:
+                    res = api_request("POST", "/integrations/n8n/trigger")
+                    status_box.update(label=f"Pipeline {res['pipeline_id']} completado exitosamente", state="complete")
+                st.session_state["last_n8n_run"] = res
+            except RuntimeError as exc:
+                st.error(str(exc))
 
         last_run = st.session_state.get("last_n8n_run")
         if last_run:
@@ -676,7 +717,7 @@ def render_integrations() -> None:
             "Selecciona cualquiera de los **269 hallazgos reales** detectados en Active Directory para generar su "
             "**análisis ejecutivo de movimiento lateral**, mapeo **MITRE ATT&CK**, control **ISO/IEC 27001:2022** y **comando PowerShell AD** de remediación."
         )
-        f_df = finding_frame()
+        f_df = fetch_df("/findings?limit=500")
         if not f_df.empty:
             selected_fid = st.selectbox(
                 "Hallazgo a analizar con LangFlow IA",
@@ -700,10 +741,11 @@ def render_integrations() -> None:
                 )
 
             if run_lf:
-                st.session_state["last_lf_finding"] = int(selected_fid)
-                st.session_state["last_lf_output"] = explain_finding_langflow(
-                    int(selected_fid), actor=st.session_state.actor, role=st.session_state.role
-                )
+                try:
+                    st.session_state["last_lf_finding"] = int(selected_fid)
+                    st.session_state["last_lf_output"] = api_request("POST", f"/findings/{int(selected_fid)}/explain")
+                except RuntimeError as exc:
+                    st.error(str(exc))
 
             lf_out = st.session_state.get("last_lf_output")
             if lf_out and st.session_state.get("last_lf_finding") == int(selected_fid):
@@ -729,7 +771,7 @@ def render_integrations() -> None:
 
 def render_health() -> None:
     st.title("🏥 Salud y monitoreo del sistema")
-    health = system_health_metrics()
+    health = api_request("GET", "/health/system")
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Estado API / Core", health.get("status", "unknown").upper(), border=True)
     c2.metric("Base de datos", health.get("database", "unknown"), border=True)
@@ -760,7 +802,7 @@ def render_health() -> None:
 def main() -> None:
     inject_custom_styles()
     init_session()
-    if not st.session_state.authenticated:
+    if not st.session_state.get("authenticated") or not st.session_state.get("jwt_token"):
         login_view()
         return
     with st.sidebar:
@@ -801,6 +843,7 @@ def main() -> None:
         )
         st.write("")
         if st.button("Cerrar sesión"):
+            logout_via_api()
             for key in list(st.session_state):
                 del st.session_state[key]
             st.rerun()
@@ -812,15 +855,15 @@ def main() -> None:
         render_ml_center()
     elif page == "Inventario":
         render_inventory()
-        render_metadata(account_frame())
+        render_metadata(fetch_df("/accounts?limit=500"))
     elif page == "Datos descriptivos":
-        render_descriptive(account_frame(), finding_frame())
+        render_descriptive(fetch_df("/accounts?limit=500"), fetch_df("/findings?limit=500"))
     elif page == "Entrenamiento":
         render_training()
     elif page == "Evaluación":
         render_evaluation()
     elif page == "Inferencia":
-        render_inference(account_frame())
+        render_inference(fetch_df("/accounts?limit=500"))
     elif page == "Optimización":
         render_training(optimization=True)
     elif page == "Hallazgos":

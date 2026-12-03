@@ -8,18 +8,107 @@ import streamlit as st
 from reporting import descriptive_tables, dataset_hash
 
 
+DEFAULT_API_URL = "https://caso16-backend.onrender.com/api/v1"
+
+
+def get_api_base_url() -> str:
+    """Obtiene la URL de FastAPI desde entorno o Streamlit Secrets."""
+    env_url = os.getenv("CASO16_API_URL", "").strip()
+    if env_url:
+        return env_url.rstrip("/")
+    try:
+        secret_url = str(st.secrets.get("CASO16_API_URL", "")).strip()
+        if secret_url:
+            return secret_url.rstrip("/")
+    except Exception:
+        pass
+    return DEFAULT_API_URL
+
+
 def api_request(method, path, payload=None):
     token = st.session_state.get("jwt_token")
     if not token:
         raise RuntimeError("Inicie sesión nuevamente para obtener un token válido.")
     try:
-        response = requests.request(method, os.getenv("CASO16_API_URL", "http://127.0.0.1:8000/api/v1").rstrip("/") + path,
-                                    json=payload, headers={"Authorization": f"Bearer {token}"}, timeout=20)
+        response = requests.request(
+            method,
+            get_api_base_url() + path,
+            json=payload,
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=35,
+        )
+        if response.status_code == 401:
+            st.session_state.authenticated = False
+            st.session_state.jwt_token = None
+            raise RuntimeError("Sesión expirada o revocada (401). Inicie sesión nuevamente.")
         if not response.ok:
             raise RuntimeError(f"API {response.status_code}: {response.text[:500]}")
         return response.json() if response.content else {}
     except requests.RequestException as exc:
         raise RuntimeError("API no disponible; no se ejecutó una operación local alternativa.") from exc
+
+
+def api_download(path: str) -> bytes:
+    """Descarga binarios autenticados desde FastAPI (ej. reportes PDF/DOCX/XLSX)."""
+    token = st.session_state.get("jwt_token")
+    if not token:
+        raise RuntimeError("Inicie sesión nuevamente para obtener un token válido.")
+    try:
+        response = requests.get(
+            get_api_base_url() + path,
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=45,
+        )
+        if not response.ok:
+            raise RuntimeError(f"API {response.status_code}: {response.text[:300]}")
+        return response.content
+    except requests.RequestException as exc:
+        raise RuntimeError("No se pudo descargar el recurso desde FastAPI.") from exc
+
+
+def login_via_api(username_or_email: str, password: str) -> dict:
+    """Autentica contra FastAPI /auth/login y retorna el perfil + JWT."""
+    try:
+        response = requests.post(
+            get_api_base_url() + "/auth/login",
+            json={"username": username_or_email.strip(), "password": password},
+            timeout=60,
+        )
+        if response.status_code == 429:
+            raise RuntimeError("Demasiados intentos de inicio de sesión (429). Espere unos minutos.")
+        if response.status_code == 401:
+            raise RuntimeError("Credenciales incorrectas o cuenta inactiva.")
+        if not response.ok:
+            raise RuntimeError(f"Error de autenticación ({response.status_code}).")
+        data = response.json()
+        if not data.get("access_token"):
+            raise RuntimeError("La API no devolvió un token JWT válido.")
+        return data
+    except requests.RequestException as exc:
+        raise RuntimeError("No se pudo conectar con la API de FastAPI.") from exc
+
+
+def logout_via_api() -> None:
+    """Revoca la sesión JWT en FastAPI cuando existe token activo."""
+    token = st.session_state.get("jwt_token")
+    if not token:
+        return
+    try:
+        requests.post(
+            get_api_base_url() + "/auth/logout",
+            json={"actor": st.session_state.get("actor", ""), "role": st.session_state.get("role", "")},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10,
+        )
+    except requests.RequestException:
+        pass
+
+
+def fetch_df(path: str, key: str = "items") -> pd.DataFrame:
+    """Obtiene una colección desde FastAPI autenticada y la convierte en DataFrame."""
+    data = api_request("GET", path)
+    items = data.get(key, []) if isinstance(data, dict) else []
+    return pd.DataFrame(items)
 
 
 def render_descriptive(accounts, findings):

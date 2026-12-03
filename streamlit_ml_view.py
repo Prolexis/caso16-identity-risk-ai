@@ -8,7 +8,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from data_layer import account_frame
+from analytics_ui import fetch_df
 from eda_engine import run_eda
 from training_engine import ExperimentConfig, TrainingPipelineEngine
 from training_reports import (
@@ -23,7 +23,7 @@ def render_ml_center() -> None:
     st.title("Centro de Entrenamiento IA · M1 / M2 / M3")
     st.caption("Pipeline directo sin fuga: EDA → Imputación/Escalado en Train → Partición 70/15/15 → Optuna TPE → Comparación y Reportes.")
 
-    df = account_frame()
+    df = fetch_df("/accounts?limit=500")
     rows = df.where(df.notna(), None).to_dict(orient="records")
     if not rows:
         st.warning("No hay cuentas cargadas en la base de datos.")
